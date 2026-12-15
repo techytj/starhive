@@ -33,6 +33,8 @@ pub struct Input {
     pub service_pressed: bool,
     pub service_hold: bool,
     pub stick: (f32, f32),
+    /// Aim vector in screen space (y down): pad stick/D-pad, or arrow keys when up/down is held.
+    pub aim: Vec2,
     pub last_input: String,
     pub held: Vec<String>,
     stick_dir: (i8, i8),
@@ -128,6 +130,12 @@ impl Input {
                 if pad.is_pressed(Button::DPadRight) {
                     sx = 1.0;
                 }
+                if pad.is_pressed(Button::DPadUp) {
+                    sy = 1.0;
+                }
+                if pad.is_pressed(Button::DPadDown) {
+                    sy = -1.0;
+                }
                 if pad.is_pressed(Button::South) || pad.is_pressed(Button::West) || pad.is_pressed(Button::RightTrigger) {
                     fire = true;
                 }
@@ -172,6 +180,17 @@ impl Input {
         }
         self.service_hold = service;
         self.axis_x = x.clamp(-1.0, 1.0);
+        // aim vector for the orbit stage
+        let pad = vec2(self.stick.0, -self.stick.1);
+        let ky = (k(&[KeyCode::Down, KeyCode::S]) as i32 - k(&[KeyCode::Up, KeyCode::W]) as i32) as f32;
+        let kx = (k(&[KeyCode::Right, KeyCode::D]) as i32 - k(&[KeyCode::Left, KeyCode::A]) as i32) as f32;
+        self.aim = if pad.length() > 0.35 {
+            pad
+        } else if ky != 0.0 {
+            vec2(kx, ky)
+        } else {
+            Vec2::ZERO
+        };
         self.fire = fire;
 
         let now = get_time();

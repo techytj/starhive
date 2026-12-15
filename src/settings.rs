@@ -20,6 +20,7 @@ pub struct Settings {
     pub sfx_vol: i32,   // 0..=10
     pub crt: bool,
     pub fullscreen: bool,
+    pub orbit_direct: bool,
     // bookkeeping
     pub games: u32,
     pub play_secs: f64,
@@ -55,6 +56,7 @@ impl Default for Settings {
             sfx_vol: 8,
             crt: true,
             fullscreen: false,
+            orbit_direct: true,
             games: 0,
             play_secs: 0.0,
             coins: 0,
@@ -95,6 +97,7 @@ impl Settings {
                 "sfx_vol" => s.sfx_vol = v.parse().unwrap_or(8).clamp(0, 10),
                 "crt" => s.crt = b,
                 "fullscreen" => s.fullscreen = b,
+                "orbit_direct" => s.orbit_direct = b,
                 "games" => s.games = v.parse().unwrap_or(0),
                 "play_secs" => s.play_secs = v.parse().unwrap_or(0.0),
                 "coins" => s.coins = v.parse().unwrap_or(0),
@@ -112,10 +115,10 @@ impl Settings {
         }
         let b = |x: bool| if x { 1 } else { 0 };
         let body = format!(
-            "lives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
+            "lives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
             self.lives, self.bonus, self.difficulty, self.enemy_speed, self.enemy_fire, self.drops,
             b(self.warp), b(self.continues), b(self.coin_mode), self.start_stage, b(self.demo_sound),
-            self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen),
+            self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen), b(self.orbit_direct),
             self.games, self.play_secs, self.coins, self.continues_used
         );
         let _ = std::fs::write(f, body);

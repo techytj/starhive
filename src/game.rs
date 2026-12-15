@@ -332,10 +332,10 @@ enum OpPage {
     Books,
 }
 
-const OP_ITEMS: [&str; 21] = [
+const OP_ITEMS: [&str; 22] = [
     "LIVES", "BONUS LIFE", "DIFFICULTY", "ENEMY SPEED", "ENEMY FIRE RATE", "POWER-UP DROPS",
     "HYPERWARP", "CONTINUE", "GAME MODE", "START STAGE", "ATTRACT SOUND", "MUSIC VOLUME",
-    "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
+    "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "ORBIT CONTROL", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
     "RESET HIGH SCORES", "FACTORY DEFAULTS", "SAVE AND EXIT",
 ];
 const SOUND_NAMES: [&str; 14] = [
@@ -1059,7 +1059,14 @@ impl Game {
         p.invuln -= dt;
         let accel = 1.0 - (-dt * 16.0).exp();
         if self.mode == Mode::Orbit {
-            let target = -inp.axis_x * 2.9;
+            // Direct aim (stick / D-pad / arrows with up-down): fly the short way round
+            // to the point the stick points at. Otherwise left/right rotate.
+            let target = if self.settings.orbit_direct && inp.aim != Vec2::ZERO {
+                let goal = inp.aim.y.atan2(inp.aim.x);
+                (wrap(goal - p.ang) * 9.0).clamp(-3.2, 3.2)
+            } else {
+                -inp.axis_x * 2.9
+            };
             p.va += (target - p.va) * accel;
             p.ang = wrap(p.ang + p.va * dt);
             let goal = polar(ORBIT_R, p.ang);
@@ -2625,8 +2632,9 @@ impl Game {
             12 => format!("{:2}", s.sfx_vol),
             13 => onoff(s.crt),
             14 => onoff(s.fullscreen),
-            15 => format!("< {} >", SOUND_NAMES[self.op_sound]),
-            18 | 19 if self.op_confirm == Some(i) => "PRESS FIRE TO CONFIRM".into(),
+            15 => if s.orbit_direct { "DIRECT AIM".into() } else { "ROTATE".into() },
+            16 => format!("< {} >", SOUND_NAMES[self.op_sound]),
+            19 | 20 if self.op_confirm == Some(i) => "PRESS FIRE TO CONFIRM".into(),
             _ => String::new(),
         }
     }
@@ -2653,7 +2661,8 @@ impl Game {
             12 => s.sfx_vol = (s.sfx_vol + dir).clamp(0, 10),
             13 => s.crt = !s.crt,
             14 => s.fullscreen = !s.fullscreen,
-            15 => self.op_sound = cyc(self.op_sound, SOUND_NAMES.len()),
+            15 => s.orbit_direct = !s.orbit_direct,
+            16 => self.op_sound = cyc(self.op_sound, SOUND_NAMES.len()),
             _ => return,
         }
         self.sfx.sfx_gain = self.settings.sfx_vol as f32 / 10.0;
@@ -2719,12 +2728,12 @@ impl Game {
         }
         if inp.fire_pressed || inp.start_pressed {
             match self.op_sel {
-                15 => self.op_play_sound(),
-                16 => self.op_page = OpPage::Input,
-                17 => self.op_page = OpPage::Books,
-                18 | 19 => {
+                16 => self.op_play_sound(),
+                17 => self.op_page = OpPage::Input,
+                18 => self.op_page = OpPage::Books,
+                19 | 20 => {
                     if self.op_confirm == Some(self.op_sel) {
-                        if self.op_sel == 18 {
+                        if self.op_sel == 19 {
                             self.scores = Scores::reset();
                             self.op_note = "HIGH SCORES CLEARED".into();
                         } else {
@@ -2742,7 +2751,7 @@ impl Game {
                         self.op_confirm = Some(self.op_sel);
                     }
                 }
-                20 => self.op_back(),
+                21 => self.op_back(),
                 i => self.op_adjust(i, 1),
             }
         }
@@ -2764,7 +2773,7 @@ impl Game {
             OpPage::Main => {
                 let blink = (self.t * 5.0).sin() > -0.3;
                 for (i, name) in OP_ITEMS.iter().enumerate() {
-                    let y = 100.0 + i as f32 * 29.0;
+                    let y = 98.0 + i as f32 * 28.0;
                     let sel = i == self.op_sel;
                     if sel {
                         draw_rectangle(24.0, y - 5.0, W - 48.0, 24.0, Color::new(0.2, 0.35, 0.9, 0.3));
@@ -2772,7 +2781,7 @@ impl Game {
                             font::text(">", 32.0, y, 2.0, YELLOW);
                         }
                     }
-                    let c = if i >= 15 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
+                    let c = if i >= 16 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
                     font::text(name, 56.0, y, 2.0, c);
                     let v = self.op_value(i);
                     let vc = if self.op_confirm == Some(i) { RED } else if sel { YELLOW } else { GREEN };
