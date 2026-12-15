@@ -288,6 +288,9 @@ struct Boss {
     flash: f32,
     dying: f32,
     entering: bool,
+    shown: f32,
+    hint: f32,
+    deflects: i32,
 }
 
 impl Boss {
@@ -795,6 +798,9 @@ impl Game {
             flash: 0.0,
             dying: 0.0,
             entering: true,
+            shown: hp as f32,
+            hint: 0.0,
+            deflects: 0,
         });
     }
 
@@ -1428,6 +1434,9 @@ impl Game {
         if let Some(b) = self.boss.as_mut() {
             b.t += dt;
             b.flash = (b.flash - dt * 4.0).max(0.0);
+            b.hint = (b.hint - dt).max(0.0);
+            // trailing damage bar eases down to the real value
+            b.shown += (b.hp.max(0) as f32 - b.shown) * (1.0 - (-dt * 2.5).exp());
             if b.dying > 0.0 {
                 b.dying -= dt;
                 if gen_range(0.0, 1.0) < dt * 14.0 {
@@ -1440,13 +1449,14 @@ impl Game {
                     died = true;
                 }
             } else if b.entering {
-                b.pos.y += (170.0 - b.pos.y) * (1.0 - (-dt * 1.3).exp());
-                if b.pos.y > 160.0 && self.phase == Phase::Active {
+                b.pos.y += (215.0 - b.pos.y) * (1.0 - (-dt * 1.3).exp());
+                if b.pos.y > 205.0 && self.phase == Phase::Active {
                     b.entering = false;
                     b.t = 0.0;
+                    b.hint = 5.0;
                 }
             } else {
-                let goal = vec2(300.0 + (b.t * 0.45).sin() * 150.0, 170.0 + (b.t * 0.9).sin() * 40.0);
+                let goal = vec2(300.0 + (b.t * 0.45).sin() * 150.0, 220.0 + (b.t * 0.9).sin() * 28.0);
                 b.pos = b.pos.lerp(goal, 1.0 - (-dt * 3.0).exp());
                 let rage = b.hp * 2 < b.max_hp;
                 b.burst_t -= dt;
@@ -1950,6 +1960,8 @@ impl Game {
             }
         }
         if b.core().distance(sp) < 22.0 {
+            b.deflects = 0;
+            b.hint = b.hint.min(0.5);
             b.hp -= 1;
             b.flash = 1.0;
             let c = b.core();
@@ -1965,6 +1977,11 @@ impl Game {
         // armoured shell deflects
         let q = (sp - b.pos) / vec2(48.0, 60.0);
         if q.length() < 1.0 {
+            b.deflects += 1;
+            if b.deflects >= 14 {
+                b.deflects = 0;
+                b.hint = 3.0;
+            }
             self.fx.sparks(sp, 3, 150.0, STEEL);
             return true;
         }
@@ -2287,6 +2304,12 @@ impl Game {
                 }
             }
             if let Some(b) = &self.boss {
+                if b.hint > 0.0 && b.dying <= 0.0 {
+                    let k = (b.hint * 2.0).min(1.0);
+                    let r = 70.0 + (self.t * 6.0).sin().abs() * 18.0;
+                    spr(&a.ring, b.core(), r, 0.0, Color::new(1.0, 0.9, 0.3, 0.9 * k));
+                    spr(&a.ring, b.core(), r * 0.62, 0.0, Color::new(1.0, 0.4, 0.2, 0.7 * k));
+                }
                 let pulse = 0.6 + 0.4 * (self.t * 5.0).sin();
                 spr(&a.glow, b.core(), 120.0, 0.0, Color::new(1.0, 0.2, 0.15, 0.35 * pulse + b.flash * 0.5));
                 if b.flash > 0.0 {
@@ -2362,6 +2385,41 @@ impl Game {
         font::right(&format!("{:02}", self.stage), W - 22.0, 34.0, 3.0, WHITE);
         if self.settings.coin_mode {
             font::right(&format!("CREDIT {}", self.credits), W - 22.0, 62.0, 1.5, Color::new(0.6, 0.6, 0.8, 1.0));
+        }
+
+        // boss health
+        if let Some(b) = &self.boss {
+            if !b.entering || b.pos.y > 0.0 {
+                let (x, y, w, h) = (150.0, 72.0, W - 230.0, 10.0);
+                let frac = (b.hp.max(0) as f32 / b.max_hp as f32).clamp(0.0, 1.0);
+                let shown = (b.shown / b.max_hp as f32).clamp(0.0, 1.0);
+                font::right("QUEEN", x - 10.0, y - 1.0, 2.0, Color::new(1.0, 0.45, 0.6, 1.0));
+                draw_rectangle(x - 3.0, y - 3.0, w + 6.0, h + 6.0, Color::new(0.05, 0.02, 0.08, 0.85));
+                draw_rectangle_lines(x - 3.0, y - 3.0, w + 6.0, h + 6.0, 1.5, Color::new(0.8, 0.3, 0.55, 0.9));
+                draw_rectangle(x, y, w * shown, h, Color::new(1.0, 0.95, 0.9, 0.85));
+                let segs = 40;
+                for i in 0..segs {
+                    let f = i as f32 / segs as f32;
+                    if f >= frac {
+                        break;
+                    }
+                    let rage = frac < 0.5;
+                    let c = if rage {
+                        Color::new(1.0, 0.25 + 0.2 * (self.t * 10.0).sin().abs(), 0.15, 1.0)
+                    } else {
+                        Color::new(1.0 - f * 0.3, 0.2 + f * 0.25, 0.55 + f * 0.4, 1.0)
+                    };
+                    draw_rectangle(x + f * w, y, w / segs as f32 - 1.5, h, c);
+                }
+                let plates = b.plates.iter().filter(|&&p| p > 0).count();
+                font::text(&format!("{plates}"), x + w + 10.0, y - 1.0, 2.0, Color::new(0.7, 0.8, 1.0, 1.0));
+                let _ = plates;
+            }
+            if b.hint > 0.0 && b.dying <= 0.0 && (self.t * 4.0).sin() > -0.4 {
+                let k = (b.hint * 2.0).min(1.0);
+                font::center("TARGET THE CORE!", 300.0, 330.0, 3.2, Color::new(1.0, 0.9, 0.3, k));
+                font::center("BREAK THE ARMOUR RING - SHOOT THE RED EYE", 300.0, 368.0, 1.7, Color::new(1.0, 0.6, 0.4, k));
+            }
         }
 
         // lives
