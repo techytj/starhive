@@ -13,6 +13,7 @@ pub enum PKind {
     Ring,
     Flare,
     Dot,
+    Shard,
 }
 
 pub struct Particle {
@@ -106,6 +107,19 @@ impl Fx {
         self.shake = self.shake.max(3.0 * s);
     }
 
+    /// Chunks of armour and crystal knocked off a bastion; `dir` is the rough blast direction.
+    pub fn shards(&mut self, pos: Vec2, dir: Vec2, n: usize) {
+        for i in 0..n {
+            let v = (dir * gen_range(60.0, 200.0) + rand_dir() * gen_range(30.0, 150.0)).clamp_length_max(320.0);
+            let c = if i % 3 == 0 {
+                Color::new(0.3, 0.85, 1.0, 1.0)
+            } else {
+                Color::new(0.45, 0.5, 0.62, 1.0)
+            };
+            self.add(PKind::Shard, pos, v, gen_range(0.5, 1.1), gen_range(1.4, 3.2), 0.0, c, 1.0);
+        }
+    }
+
     pub fn ring(&mut self, pos: Vec2, c: Color, size: f32, life: f32) {
         self.add(PKind::Ring, pos, Vec2::ZERO, life, 10.0, size / life, c, 0.0);
     }
@@ -123,6 +137,11 @@ impl Fx {
             p.life -= dt;
             p.pos += p.vel * dt;
             p.vel *= (-p.drag * dt).exp();
+            if p.kind == PKind::Shard {
+                p.vel.y += 420.0 * dt;
+                p.spin *= 1.0;
+                p.rot += p.spin * dt * 4.0;
+            }
             p.size = (p.size + p.grow * dt).max(0.0);
             p.rot += p.spin * dt;
         }
@@ -137,6 +156,17 @@ impl Fx {
     }
 
     /// Smoke goes under everything bright, drawn with normal alpha blending.
+    pub fn draw_shards(&self) {
+        for p in self.parts.iter().filter(|p| p.kind == PKind::Shard) {
+            let t = (p.life / p.max).min(1.0);
+            let mut c = p.color;
+            c.a = (t * 2.0).min(1.0);
+            draw_rectangle_ex(p.pos.x, p.pos.y, p.size * 1.6, p.size, DrawRectangleParams { offset: vec2(0.5, 0.5), rotation: p.rot, color: c });
+            let hl = Color::new(1.0, 1.0, 1.0, c.a * 0.5);
+            draw_rectangle_ex(p.pos.x, p.pos.y, p.size * 1.6, p.size * 0.35, DrawRectangleParams { offset: vec2(0.5, 1.2), rotation: p.rot, color: hl });
+        }
+    }
+
     pub fn draw_smoke(&self, art: &Art) {
         for p in self.parts.iter().filter(|p| p.kind == PKind::Smoke) {
             let t = p.life / p.max;
@@ -151,7 +181,7 @@ impl Fx {
         for p in &self.parts {
             let t = p.life / p.max;
             match p.kind {
-                PKind::Smoke => {}
+                PKind::Smoke | PKind::Shard => {}
                 PKind::Spark => {
                     let mut c = p.color;
                     c.a = t;

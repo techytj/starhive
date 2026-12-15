@@ -164,7 +164,13 @@ fn bake(size: u16, extent: f32, f: impl Fn(Vec2) -> Option<Surf>) -> Texture2D {
 }
 
 /// Bake a lit sprite of `w`x`h` pixels covering [-ex,ex]x[-ey,ey] (same scale on both axes).
+#[allow(dead_code)]
 fn bake_wh(w: u16, h: u16, ex: f32, ey: f32, f: impl Fn(Vec2) -> Option<Surf>) -> Texture2D {
+    finish(bake_img(w, h, ex, ey, f))
+}
+
+/// Bake a lit image of `w`x`h` pixels covering [-ex,ex]x[-ey,ey] (same scale on both axes).
+fn bake_img(w: u16, h: u16, ex: f32, ey: f32, f: impl Fn(Vec2) -> Option<Surf>) -> Image {
     let mut img = Image::gen_image_color(w, h, Color::new(0.0, 0.0, 0.0, 0.0));
     let k = 2.0 * ex / w as f32;
     let _ = ey;
@@ -198,7 +204,7 @@ fn bake_wh(w: u16, h: u16, ex: f32, ey: f32, f: impl Fn(Vec2) -> Option<Surf>) -
             }
         }
     }
-    finish(img)
+    img
 }
 
 fn finish(img: Image) -> Texture2D {
@@ -692,60 +698,115 @@ fn voronoi(p: Vec2, cell: f32, seed: i32) -> (f32, f32, f32, Vec2) {
     (d1 * cell, d2 * cell, id, site)
 }
 
-/// Siege bunker: steel-framed fortress of faceted energy crystal. Design space 80x50 units,
-/// centred, matching the 16x10 cell damage grid.
+/// Siege bastion. Design space 80x50 units, centred: armoured hull of bevelled
+/// tiles with rivets and seams, a polished trim, hex-latticed windows over a
+/// glowing crystal core, hazard-striped feet and beacon lights.
 fn bunker(p: Vec2) -> Option<Surf> {
     let outer = poly(p, &[
-        v(-40.0, -10.0), v(-25.0, -25.0), v(25.0, -25.0), v(40.0, -10.0), v(40.0, 25.0),
-        v(15.0, 25.0), v(15.0, 10.0), v(10.0, 5.0), v(-10.0, 5.0), v(-15.0, 10.0), v(-15.0, 25.0), v(-40.0, 25.0),
+        v(-40.0, -6.0), v(-34.0, -18.0), v(-22.0, -25.0), v(22.0, -25.0), v(34.0, -18.0), v(40.0, -6.0),
+        v(40.0, 25.0), v(16.0, 25.0), v(16.0, 13.0), v(11.0, 6.0), v(0.0, 3.5), v(-11.0, 6.0), v(-16.0, 13.0),
+        v(-16.0, 25.0), v(-40.0, 25.0),
     ]);
     if outer >= 0.0 {
         return None;
     }
     let ax = v(p.x.abs(), p.y);
-    // steel frame band + buttress ribs
-    let rib = (ax.x - 27.0).abs() < 2.2 || (p.y - 14.0).abs() < 1.8 && ax.x > 15.0;
-    if -outer < 3.4 || rib {
-        let mut h = 2.0 + bevel(outer, 3.4) * 3.0;
-        if rib && -outer >= 3.4 {
-            h = 4.0;
+    let wear = 0.82 + 0.25 * fbm(p * 0.35, 5, 431);
+    let scratches = (fbm(v(p.x * 0.08, p.y * 1.4), 3, 433) - 0.5).abs() < 0.012;
+
+    // polished trim band around the silhouette
+    if -outer < 2.6 {
+        let mut col = vec3(0.78, 0.8, 0.88) * (0.9 + 0.1 * wear);
+        if -outer < 0.9 {
+            col *= 0.55;
         }
-        let mut col = vec3(0.42, 0.46, 0.56) * (0.8 + 0.3 * fbm(p * 0.3, 4, 401));
-        // rivets along the frame
-        let along = (p.x + p.y) * 0.5;
-        if -outer > 1.0 && -outer < 2.6 && ((along / 4.0).fract() - 0.5).abs() < 0.12 {
-            h += 0.6;
-            col = vec3(0.8, 0.82, 0.9);
+        return Some(Surf::new(3.0 + bevel(outer, 2.6) * 2.5, col).metal(1.3, 80.0, 0.55));
+    }
+
+    // beacon lights along the top
+    for bx in [-24.0f32, -8.0, 8.0, 24.0] {
+        let d = circle(p, v(bx, -21.0), 1.6);
+        if d < 0.0 {
+            return Some(Surf::new(6.5, vec3(1.0, 0.3, 0.5)).glow(vec3(1.8, 0.35, 0.7)));
         }
-        // hazard chevrons on the lower legs
-        if p.y > 19.0 && ax.x > 17.0 && -outer < 3.4 {
-            let stripe = (((p.x + p.y) / 3.0).rem_euclid(2.0)) < 1.0;
-            col = if stripe { vec3(1.0, 0.65, 0.1) } else { vec3(0.08, 0.08, 0.1) };
+        if d < 0.9 {
+            return Some(Surf::new(5.0, DARK * 2.0).metal(1.0, 60.0, 0.3));
         }
-        return Some(Surf::new(h, col).metal(0.9, 50.0, 0.35));
     }
-    // faceted crystal: each Voronoi cell is a tilted plane
-    let (d1, d2, id, site) = voronoi(p, 7.0, 409);
-    let tilt = v(hash((id * 1e4) as i32, 3, 7) - 0.5, hash((id * 1e4) as i32, 5, 9) - 0.5) * 0.9;
-    let mut h = 6.0 + (p - site).dot(tilt) + id * 1.5;
-    let edge = d2 - d1;
-    let core = fbm(p * 0.09 + v(2.0, 7.0), 4, 413);
-    let hue = mix3(vec3(0.05, 0.55, 0.85), vec3(0.35, 0.2, 0.95), id);
-    let mut col = hue * (0.55 + 0.6 * core);
-    let mut emit = hue * (0.15 + 0.5 * smooth(0.55, 0.85, core)) * 0.8;
-    if edge < 0.7 {
-        h -= 0.9;
-        col *= 0.35;
-        emit = vec3(0.3, 0.9, 1.0) * 0.35; // light leaking along the seams
+
+    // hex-lattice crystal window across the upper body
+    let win = poly(p, &[v(-28.0, -14.0), v(28.0, -14.0), v(31.0, -2.0), v(-31.0, -2.0)]);
+    if win < 0.0 {
+        let q = p * 0.42;
+        let rr = v(1.0, 1.732);
+        let hh = rr * 0.5;
+        let m = |a: Vec2| v(a.x.rem_euclid(rr.x), a.y.rem_euclid(rr.y)) - hh;
+        let (ga, gb) = (m(q), m(q - hh));
+        let g = if ga.length() < gb.length() { ga } else { gb };
+        let hd = 0.5 - (g.x.abs() * 0.5 + g.y.abs() * 0.866).max(g.x.abs());
+        if hd < 0.08 || -win < 1.2 {
+            // lattice struts
+            let col = vec3(0.55, 0.6, 0.72) * wear;
+            return Some(Surf::new(4.5 + (hd * 6.0).min(0.5), col).metal(1.1, 70.0, 0.4));
+        }
+        let (d1, d2, id, site) = voronoi(p, 3.2, 409);
+        let tilt = v(hash((id * 1e4) as i32, 3, 7) - 0.5, hash((id * 1e4) as i32, 5, 9) - 0.5) * 0.8;
+        let mut h = 2.0 + (p - site).dot(tilt) + id;
+        let core = fbm(p * 0.11 + v(2.0, 7.0), 4, 413);
+        let hue = mix3(vec3(0.05, 0.7, 1.0), vec3(0.45, 0.3, 1.0), id);
+        let mut col = hue * (0.4 + 0.5 * core);
+        let mut emit = hue * (0.35 + 0.8 * smooth(0.45, 0.8, core));
+        if d2 - d1 < 0.35 {
+            h -= 0.5;
+            col *= 0.5;
+            emit = vec3(0.6, 1.0, 1.2) * 0.9;
+        }
+        return Some(Surf::new(h, col).metal(1.6, 110.0, 0.7).glow(emit * 0.8));
     }
-    // inner energy veins
-    let vein = (fbm(p * 0.12, 4, 419) - 0.5).abs();
-    if vein < 0.025 {
-        emit += vec3(0.5, 1.0, 1.2) * 0.7;
+
+    // armour tiles
+    let tile = v(8.0, 6.0);
+    let cell = v((p.x + 40.0) / tile.x, (p.y + 25.0) / tile.y);
+    let row = cell.y.floor();
+    let cx = cell.x + if (row as i32) % 2 == 0 { 0.0 } else { 0.5 };
+    let f = v(cx.fract(), cell.y.fract());
+    let edge = (f.x.min(1.0 - f.x) * tile.x).min(f.y.min(1.0 - f.y) * tile.y);
+    let tid = hash(cx.floor() as i32, row as i32, 451);
+    let mut h = 3.0 + (edge / 1.6).min(1.0) * 1.6 + (f.x - 0.5) * (tid - 0.5) * 0.8;
+    let shade = 0.85 + 0.3 * tid;
+    let mut col = vec3(0.5, 0.56, 0.7) * shade * wear;
+    let mut emit = Vec3::ZERO;
+    let mut env = 0.45;
+    if edge < 0.45 {
+        h -= 1.0;
+        col *= 0.3;
     }
-    let mut s = Surf::new(h, col).metal(1.4, 90.0, 0.55).glow(emit);
-    s.a = 0.96;
-    Some(s)
+    // rivets in tile corners
+    let rc = v((f.x * tile.x).min((1.0 - f.x) * tile.x), (f.y * tile.y).min((1.0 - f.y) * tile.y));
+    if (rc - v(1.4, 1.3)).length() < 0.55 {
+        h += 0.5;
+        col = vec3(0.82, 0.84, 0.9);
+        env = 0.6;
+    }
+    if scratches {
+        col *= 1.5;
+    }
+    // hazard-striped feet
+    if p.y > 17.0 && ax.x > 18.0 {
+        let stripe = ((p.x * 0.7 + p.y) / 2.6).rem_euclid(2.0) < 1.0;
+        col = if stripe { vec3(1.0, 0.68, 0.12) * wear } else { vec3(0.07, 0.07, 0.09) };
+        if edge < 0.45 {
+            col *= 0.4;
+        }
+    }
+    // status strip under the window
+    if (p.y - 2.5).abs() < 0.8 && ax.x < 30.0 {
+        let on = ((p.x + 40.0) / 3.0).fract() < 0.6;
+        col = if on { vec3(0.2, 0.9, 1.0) } else { vec3(0.05, 0.15, 0.2) };
+        emit = if on { vec3(0.15, 0.7, 0.9) } else { Vec3::ZERO };
+        h = 3.2;
+    }
+    Some(Surf::new(h, col).metal(0.9, 50.0, env).glow(emit))
 }
 
 // ───────────────────────── atlas ─────────────────────────
@@ -773,7 +834,7 @@ pub struct Art {
     pub nebula: Texture2D,
     pub planet: Texture2D,
     pub moon: Texture2D,
-    pub bunker: Texture2D,
+    pub bunker: Image,
     pub shield: Texture2D,
     pub additive: Material,
 }
@@ -883,7 +944,7 @@ pub fn build() -> Art {
         let edge = smooth(1.0, 0.97, r);
         vec4(c.x, c.y, c.z, edge)
     });
-    let bunker = bake_wh(320, 200, 40.0, 25.0, bunker);
+    let bunker = bake_img(400, 250, 40.0, 25.0, bunker);
     // energy shield: hex lattice on a fresnel shell with a specular glint
     let shield = paint(256, 256, |p| {
         let r = p.length();

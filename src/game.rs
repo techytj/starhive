@@ -223,53 +223,127 @@ struct Cap {
     t: f32,
 }
 
+/// A siege bastion: its own high-resolution image that gets carved pixel by
+/// pixel, with molten rims that cool to scorch marks.
 struct Barrier {
     origin: Vec2,
-    cells: Vec<bool>,
-    scarred: Vec<bool>,
+    img: Image,
+    base: Vec<u8>,
+    tex: Texture2D,
+    hot: Vec<(usize, f32)>,
+    dirty: bool,
+    seed: u32,
 }
-const BC: usize = 16;
-const BR: usize = 10;
-const CELL: f32 = 5.0;
+const BW: f32 = 80.0;
+const BH: f32 = 50.0;
 
 impl Barrier {
-    fn new(cx: f32, y: f32) -> Barrier {
-        let mut cells = vec![false; BC * BR];
-        for r in 0..BR {
-            for c in 0..BC {
-                let corner = (r < 3) && (c + r < 3 || (BC - 1 - c) + r < 3);
-                let arch = r >= 6 && (5..BC - 5).contains(&c);
-                cells[r * BC + c] = !corner && !arch;
-            }
+    fn new(cx: f32, y: f32, art: &Image, seed: u32) -> Barrier {
+        let img = art.clone();
+        let tex = Texture2D::from_image(&img);
+        tex.set_filter(FilterMode::Linear);
+        Barrier { origin: vec2(cx - BW / 2.0, y), base: img.bytes.clone(), img, tex, hot: vec![], dirty: false, seed }
+    }
+    fn k(&self) -> f32 {
+        self.img.width as f32 / BW
+    }
+    fn alpha_at(&self, p: Vec2) -> u8 {
+        let k = self.k();
+        let q = (p - self.origin) * k;
+        if q.x < 0.0 || q.y < 0.0 || q.x >= self.img.width as f32 || q.y >= self.img.height as f32 {
+            return 0;
         }
-        Barrier { origin: vec2(cx - BC as f32 * CELL / 2.0, y), scarred: vec![false; cells.len()], cells }
+        let i = (q.y as usize * self.img.width as usize + q.x as usize) * 4;
+        self.img.bytes[i + 3]
     }
-    fn cell_pos(&self, i: usize) -> Vec2 {
-        self.origin + vec2((i % BC) as f32 * CELL + CELL / 2.0, (i / BC) as f32 * CELL + CELL / 2.0)
+    fn rnd(&mut self) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        (self.seed & 0xFFFF) as f32 / 65535.0
     }
-    fn hit(&mut self, p: Vec2, rad: f32) -> bool {
+    /// Returns the number of pixels blasted away (0 = missed the bastion).
+    fn hit(&mut self, p: Vec2, rad: f32) -> usize {
         let lo = self.origin - Vec2::splat(rad);
-        let hi = self.origin + vec2(BC as f32 * CELL, BR as f32 * CELL) + Vec2::splat(rad);
+        let hi = self.origin + vec2(BW, BH) + Vec2::splat(rad);
         if p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y {
-            return false;
+            return 0;
         }
-        let mut any = false;
-        for i in 0..self.cells.len() {
-            if self.cells[i] && self.cell_pos(i).distance(p) < CELL * 0.7 + 2.0 {
-                any = true;
+        // any solid material near the impact point?
+        let probe = rad * 0.55;
+        let mut solid = false;
+        for (dx, dy) in [(0.0, 0.0), (probe, 0.0), (-probe, 0.0), (0.0, probe), (0.0, -probe)] {
+            if self.alpha_at(p + vec2(dx, dy)) > 100 {
+                solid = true;
+                break;
             }
         }
-        if any {
-            for i in 0..self.cells.len() {
-                let d = self.cell_pos(i).distance(p);
-                if self.cells[i] && d < rad + gen_range(0.0, 4.0) {
-                    self.cells[i] = false;
-                } else if d < rad + 12.0 {
-                    self.scarred[i] = true;
+        if !solid {
+            return 0;
+        }
+        self.carve(p, rad)
+    }
+    fn carve(&mut self, p: Vec2, rad: f32) -> usize {
+        let k = self.k();
+        let (w, h) = (self.img.width as i32, self.img.height as i32);
+        let c = (p - self.origin) * k;
+        let reach = ((rad + 3.5) * k * 1.4) as i32;
+        let (a, b, cph) = (self.rnd() * 6.28, self.rnd() * 6.28, self.rnd() * 6.28);
+        let mut removed = 0;
+        for y in (c.y as i32 - reach).max(0)..(c.y as i32 + reach).min(h) {
+            for x in (c.x as i32 - reach).max(0)..(c.x as i32 + reach).min(w) {
+                let i = (y * w + x) as usize * 4;
+                if self.img.bytes[i + 3] == 0 {
+                    continue;
+                }
+                let d = vec2(x as f32 - c.x, y as f32 - c.y) / k;
+                let th = d.y.atan2(d.x);
+                let edge = rad * (1.0 + 0.28 * (3.0 * th + a).sin() + 0.14 * (7.0 * th + b).sin() + 0.08 * (13.0 * th + cph).sin());
+                let dist = d.length();
+                if dist < edge {
+                    self.img.bytes[i + 3] = 0;
+                    removed += 1;
+                } else if dist < edge + 1.8 {
+                    if self.rnd() < 0.4 {
+                        self.img.bytes[i + 3] = 0; // crumbly, spattered edge
+                        removed += 1;
+                    } else {
+                        self.hot.push((i, 1.0));
+                    }
+                } else if dist < edge + 4.0 {
+                    // scorch, fading with distance
+                    let s = 0.45 + 0.55 * ((dist - edge - 1.8) / 2.2);
+                    for ch in 0..3 {
+                        self.img.bytes[i + ch] = (self.img.bytes[i + ch] as f32 * s) as u8;
+                    }
                 }
             }
         }
-        any
+        self.dirty = true;
+        removed
+    }
+    /// Cool molten rims toward scorched metal and upload changes.
+    fn update(&mut self, dt: f32) {
+        if !self.hot.is_empty() {
+            for (i, t) in self.hot.iter_mut() {
+                *t -= dt * 0.8;
+                let heat = t.max(0.0);
+                let base = [self.base[*i] as f32, self.base[*i + 1] as f32, self.base[*i + 2] as f32];
+                let scorch = [base[0] * 0.28, base[1] * 0.22, base[2] * 0.25];
+                // white-hot -> orange -> dull red -> scorched metal
+                let glow = [255.0, 90.0 + 160.0 * heat * heat, 30.0 + 200.0 * heat.powi(4)];
+                let m = (heat * 1.3).min(1.0);
+                for ch in 0..3 {
+                    self.img.bytes[*i + ch] = (scorch[ch] + (glow[ch] - scorch[ch]) * m) as u8;
+                }
+            }
+            self.hot.retain(|h| h.1 > 0.0);
+            self.dirty = true;
+        }
+        if self.dirty {
+            self.tex.update(&self.img);
+            self.dirty = false;
+        }
     }
 }
 
@@ -727,7 +801,7 @@ impl Game {
         }
         self.siege_total = self.enemies.len();
         for i in 0..4 {
-            self.barriers.push(Barrier::new(105.0 + i as f32 * 130.0, 600.0));
+            self.barriers.push(Barrier::new(105.0 + i as f32 * 130.0, 600.0, &self.art.bunker, 1234 + i * 977));
         }
     }
 
@@ -1028,6 +1102,9 @@ impl Game {
     }
 
     fn update_world(&mut self, dt: f32) {
+        for b in &mut self.barriers {
+            b.update(dt);
+        }
         self.update_shots(dt);
         match self.mode {
             Mode::Swarm => self.swarm_ai(dt),
@@ -1394,7 +1471,7 @@ impl Game {
             }
             if e.st == St::Siege {
                 for b in &mut self.barriers {
-                    b.hit(e.pos, 18.0);
+                    b.hit(e.pos, 17.0);
                 }
             }
         }
@@ -1858,8 +1935,10 @@ impl Game {
         let mut i = 0;
         while i < self.shots.len() {
             let p = self.shots[i].pos;
-            if self.barriers.iter_mut().any(|b| b.hit(p, 7.0)) {
-                self.fx.sparks(p, 4, 160.0, CYAN);
+            let n: usize = self.barriers.iter_mut().map(|b| b.hit(p, 6.0)).sum();
+            if n > 0 {
+                self.fx.sparks(p, 6, 200.0, ORANGE);
+                self.fx.shards(p, vec2(0.0, 1.0), (n / 25).clamp(3, 10));
                 self.shots.swap_remove(i);
             } else {
                 i += 1;
@@ -1911,8 +1990,10 @@ impl Game {
             let s = &self.eshots[k];
             let p = s.pos;
             let r = if s.big { 7.0 } else { 5.0 };
-            if self.barriers.iter_mut().any(|b| b.hit(p, 9.0)) {
-                self.fx.sparks(p, 5, 140.0, MAGENTA);
+            let n: usize = self.barriers.iter_mut().map(|b| b.hit(p, 7.5)).sum();
+            if n > 0 {
+                self.fx.sparks(p, 6, 180.0, ORANGE);
+                self.fx.shards(p, vec2(0.0, -1.0), (n / 25).clamp(3, 10));
                 self.eshots.swap_remove(k);
                 continue;
             }
@@ -2212,29 +2293,13 @@ impl Game {
     fn draw_world(&self) {
         let a = &self.art;
         // barriers
-        // bunkers: each surviving cell shows its slice of the baked fortress texture
-        let tw = a.bunker.width() / BC as f32;
-        let th = a.bunker.height() / BR as f32;
+        // bastions: shadow, then the live carved texture
         for b in &self.barriers {
-            spr_wh(&a.glow, b.origin + vec2(40.0, 30.0), vec2(120.0, 60.0), 0.0, Color::new(0.0, 0.0, 0.0, 0.35));
-            for (i, &on) in b.cells.iter().enumerate() {
-                if on {
-                    let (c, r) = ((i % BC) as f32, (i / BC) as f32);
-                    draw_texture_ex(
-                        &a.bunker,
-                        b.origin.x + c * CELL,
-                        b.origin.y + r * CELL,
-                        WHITE,
-                        DrawTextureParams {
-                            dest_size: Some(vec2(CELL + 0.15, CELL + 0.15)),
-                            source: Some(Rect::new(c * tw, r * th, tw, th)),
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
+            draw_texture_ex(&b.tex, b.origin.x + 4.0, b.origin.y + 7.0, Color::new(0.0, 0.0, 0.0, 0.4), DrawTextureParams { dest_size: Some(vec2(BW, BH)), ..Default::default() });
+            draw_texture_ex(&b.tex, b.origin.x, b.origin.y, WHITE, DrawTextureParams { dest_size: Some(vec2(BW, BH)), ..Default::default() });
         }
         self.fx.draw_smoke(a);
+        self.fx.draw_shards();
 
         // shadows
         for e in &self.enemies {
@@ -2293,23 +2358,10 @@ impl Game {
 
         // ── additive light pass ──
         self.additive(|| {
-            // molten edges where bunkers have been chewed away
+            // soft energy sheen sweeping across the bastions
             for b in &self.barriers {
-                for (i, &on) in b.cells.iter().enumerate() {
-                    if !on {
-                        continue;
-                    }
-                    let (c, r) = (i % BC, i / BC);
-                    let open = |cc: isize, rr: isize| {
-                        cc < 0 || rr < 0 || cc >= BC as isize || rr >= BR as isize || !b.cells[rr as usize * BC + cc as usize]
-                    };
-                    let (ci, ri) = (c as isize, r as isize);
-                    let exposed = [(ci - 1, ri), (ci + 1, ri), (ci, ri - 1), (ci, ri + 1)].iter().filter(|&&(x, y)| open(x, y)).count();
-                    if exposed > 0 && b.scarred[i] {
-                        let k = 0.55 + 0.25 * (self.t * 4.0 + i as f32).sin();
-                        spr(&a.glow, b.cell_pos(i), 10.0, 0.0, Color::new(1.0, 0.45, 0.15, 0.35 * k));
-                    }
-                }
+                let sweep = ((self.t * 0.35 + b.origin.x * 0.003).fract() * 1.6 - 0.3) * BW;
+                spr_wh(&a.glow, b.origin + vec2(sweep, BH * 0.3), vec2(26.0, 40.0), 0.3, Color::new(0.3, 0.8, 1.0, 0.12));
             }
             // enemy hit flashes and eye glows
             for e in &self.enemies {
