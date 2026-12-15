@@ -38,6 +38,8 @@ pub struct Input {
     pub last_input: String,
     pub held: Vec<String>,
     stick_dir: (i8, i8),
+    select_down: bool,
+    select_combo: bool,
     rumbles: Vec<(Effect, f64)>,
 }
 
@@ -81,6 +83,14 @@ impl Input {
 
         if let Some(g) = self.gil.as_mut() {
             while let Some(ev) = g.next_event() {
+                // Back toggles music on release, unless it was used in the Back+Start combo
+                if let EventType::ButtonReleased(Button::Select, _) = ev.event {
+                    if !self.select_combo {
+                        self.mute_pressed = true;
+                    }
+                    self.select_down = false;
+                    self.select_combo = false;
+                }
                 if let EventType::ButtonPressed(b, _) = ev.event {
                     self.last_input = format!("PAD {:?}", b);
                     match b {
@@ -89,8 +99,17 @@ impl Input {
                         Button::East | Button::North | Button::RightTrigger2 | Button::LeftTrigger2 => {
                             self.nova_pressed = true
                         }
-                        Button::Start | Button::Mode => self.start_pressed = true,
-                        Button::Select => self.mute_pressed = true,
+                        Button::Start | Button::Mode => {
+                            if self.select_down {
+                                self.select_combo = true;
+                            } else {
+                                self.start_pressed = true;
+                            }
+                        }
+                        Button::Select => {
+                            self.select_down = true;
+                            self.select_combo = false;
+                        }
                         Button::DPadUp => self.up_pressed = true,
                         Button::DPadDown => self.down_pressed = true,
                         Button::DPadLeft => self.left_pressed = true,

@@ -823,6 +823,10 @@ impl Game {
             self.enter_operator();
             return;
         }
+        if self.scene != Scene::Operator && self.service_t > 0.0 {
+            // holding Back+Start: freeze everything while the hold completes
+            return;
+        }
         if self.scene == Scene::Operator {
             self.update_operator(inp);
             return;
@@ -2087,6 +2091,7 @@ impl Game {
         }
         if self.scene == Scene::Attract {
             self.draw_attract();
+            self.draw_hold();
             return;
         }
         self.draw_world();
@@ -2514,6 +2519,7 @@ impl Game {
         if self.scene == Scene::GameOver {
             font::center("GAME OVER", 300.0, 360.0, 6.0, RED);
         }
+        self.draw_hold();
         if self.scene == Scene::Continue {
             draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.45));
             font::center("CONTINUE?", 300.0, 300.0, 5.0, CYAN);
@@ -2536,6 +2542,17 @@ impl Game {
                 }
             }
             font::center("UP/DOWN  CHANGE    FIRE  NEXT    B  BACK", 300.0, 510.0, 1.8, Color::new(0.7, 0.7, 0.85, 1.0));
+        }
+    }
+
+    fn draw_hold(&self) {
+        if self.service_t > 0.0 && self.scene != Scene::Operator {
+            let k = (self.service_t / 3.0).min(1.0);
+            draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.5));
+            font::center("OPERATOR SETUP", 300.0, 350.0, 3.0, YELLOW);
+            draw_rectangle(170.0, 395.0, 260.0, 12.0, Color::new(0.15, 0.15, 0.25, 1.0));
+            draw_rectangle(170.0, 395.0, 260.0 * k, 12.0, CYAN);
+            font::center("KEEP HOLDING", 300.0, 420.0, 1.8, Color::new(0.7, 0.7, 0.85, 1.0));
         }
     }
 
@@ -2650,6 +2667,18 @@ impl Game {
 
     fn enter_operator(&mut self) {
         self.sfx.stop(&self.sfx.ufo);
+        // abandon any game in progress and settle all effects
+        self.fx.clear();
+        self.fx.shake = 0.0;
+        self.fx.flash = 0.0;
+        self.hitstop = 0.0;
+        self.enemies.clear();
+        self.eshots.clear();
+        self.shots.clear();
+        self.caps.clear();
+        self.boss = None;
+        self.nova_wave = None;
+        self.mode = Mode::Swarm;
         self.scene = Scene::Operator;
         self.op_page = OpPage::Main;
         self.op_sel = 0;
