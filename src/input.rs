@@ -18,6 +18,8 @@ use macroquad::prelude::*;
 pub struct Input {
     gil: Option<Gilrs>,
     pub axis_x: f32,
+    /// Vertical stick/keys, down positive.
+    pub axis_y: f32,
     pub fire: bool,
     pub nova_pressed: bool,
     pub start_pressed: bool,
@@ -202,6 +204,7 @@ impl Input {
         // aim vector for the orbit stage
         let pad = vec2(self.stick.0, -self.stick.1);
         let ky = (k(&[KeyCode::Down, KeyCode::S]) as i32 - k(&[KeyCode::Up, KeyCode::W]) as i32) as f32;
+        self.axis_y = (-self.stick.1 + ky).clamp(-1.0, 1.0);
         let kx = (k(&[KeyCode::Right, KeyCode::D]) as i32 - k(&[KeyCode::Left, KeyCode::A]) as i32) as f32;
         self.aim = if pad.length() > 0.35 {
             pad

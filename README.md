@@ -4,21 +4,31 @@ A neon arcade shoot 'em up written in Rust. Every sprite, sound and music track 
 
 ## Stages
 
-Five stage types rotate through each run:
+Six stage types rotate through each run (Swarm, Siege, Orbit, Comet Storm, Swarm, Bonus Gauntlet, Hive Queen):
 
 - **Swarm**: aliens fly in on curved paths, settle into a breathing formation, then peel off to dive at you. Armoured wardens bring escorts.
-- **Siege**: a marching block that speeds up as it thins out, destructible crystal bunkers, a saucer raider, and kamikaze divers in later cycles.
+- **Siege**: a marching block that speeds up as it thins out, armoured bastions that break apart shot by shot, a saucer raider, and splitter invaders (magenta glow) that break into two divers when hit.
 - **Orbit**: you circle a planet while aliens spiral out of the centre and lunge at you.
+- **Comet Storm**: comets fall toward your colony world and split into smaller pieces when shot. Every one that gets past damages the colony; if the COLONY bar empties you lose a life. Raiders fly in with the storm.
 - **Bonus Gauntlet**: nothing fires back. Shoot as many fly-throughs as you can. Hit all 40 for a 10,000 bonus.
 - **Hive Queen**: a boss with rotating armour plates, turret pods and bullet patterns.
 
-Throughout the run you'll find weapon power-ups, a kill-chain multiplier (up to x8), the NOVA smart bomb, and HYPERWARP capsules that skip you two stages for a bonus.
+Your ship can move left, right, and up and down within the lower part of the screen.
+
+Power-ups are scarce and temporary:
+
+- **T / W**: TWIN and WIDE shot for 18 seconds. WIDE needs TWIN first, and dying resets you to a single shot.
+- **C**: TRACTOR beam. Enemies caught in it become wingmen (up to 3) that fire alongside you until they're shot down or you die.
+- **F**: TIME FREEZE stops every enemy and bullet for 4 seconds.
+- **S**: SHIELD, **N**: NOVA smart bomb, **H**: HYPERWARP (skip two stages).
+
+Carriers and saucers always drop one. There's also a kill-chain multiplier (up to x8).
 
 ## Controls
 
 | Action | Keyboard | Controller |
 |---|---|---|
-| Move | Arrows / A D | Left stick / D-pad |
+| Move | Arrows / WASD | Left stick / D-pad |
 | Fire (hold) | Space / Z | A / X / RB |
 | NOVA bomb | X / Shift | B / Y / RT |
 | Start / pause | Enter / P | Start |

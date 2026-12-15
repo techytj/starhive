@@ -115,6 +115,11 @@ async fn main() {
     if env("STARHIVE_SHIELD").is_some() {
         game.debug_shield();
     }
+    // STARHIVE_GIVE=tractor|freeze,frame : hand the player a power-up (testing)
+    let give: Option<(String, u32)> = env("STARHIVE_GIVE").and_then(|s| {
+        let (w, f) = s.split_once(',')?;
+        Some((w.to_string(), f.parse().ok()?))
+    });
     let shot: Option<(String, u32)> = env("STARHIVE_SHOT").and_then(|s| {
         let (p, f) = s.split_once(',')?;
         Some((p.to_string(), f.parse().ok()?))
@@ -204,6 +209,11 @@ async fn main() {
         draw_rectangle_lines(dx - 2.0, dy - 2.0, dw + 4.0, dh + 4.0, 2.0, Color::new(0.35, 0.2, 0.5, 0.8));
 
         frames += 1;
+        if let Some((what, at)) = &give {
+            if frames == *at {
+                game.debug_give(what);
+            }
+        }
         if let Some((path, at)) = &shot {
             if frames == *at {
                 get_screen_data().export_png(path);

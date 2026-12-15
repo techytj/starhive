@@ -45,6 +45,7 @@ pub enum Mode {
     Swarm,
     Siege,
     Orbit,
+    Comet,
     Gauntlet,
     Boss,
 }
@@ -55,6 +56,7 @@ enum Kind {
     Stinger,
     Warden,
     Saucer,
+    Comet,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -70,6 +72,10 @@ enum St {
     Lunge,
     Fly,
     Cross,
+    /// free-flying: comets, splitter fragments, released captives
+    Drift,
+    /// caught in the tractor beam
+    Pulled,
 }
 
 struct Enemy {
@@ -97,6 +103,8 @@ struct Enemy {
     dead: bool,
     escort: bool,
     nova_hit: bool,
+    split: bool,
+    mini: bool,
 }
 
 impl Enemy {
@@ -126,6 +134,8 @@ impl Enemy {
             dead: false,
             escort: false,
             nova_hit: false,
+            split: false,
+            mini: false,
         }
     }
     fn radius(&self) -> f32 {
@@ -134,6 +144,7 @@ impl Enemy {
             Kind::Stinger => 14.0,
             Kind::Warden => 20.0,
             Kind::Saucer => 26.0,
+            Kind::Comet => 34.0,
         };
         r * self.scale
     }
@@ -146,6 +157,11 @@ impl Enemy {
             Kind::Stinger => (160, 320),
             Kind::Warden => (400, 800),
             Kind::Saucer => (0, 0),
+            Kind::Comet => match self.r as i32 {
+                3 => (250, 250),
+                2 => (150, 150),
+                _ => (100, 100),
+            },
         };
         if self.diving() { b } else { a }
     }
@@ -172,6 +188,8 @@ struct Player {
     shield: bool,
     weapon_t: f32,
     bank: f32,
+    y: f32,
+    vy: f32,
 }
 
 struct Shot {
@@ -194,6 +212,8 @@ enum Pow {
     Shield,
     Nova,
     Warp,
+    Tractor,
+    Freeze,
 }
 
 impl Pow {
@@ -204,6 +224,8 @@ impl Pow {
             Pow::Shield => Color::new(0.4, 0.6, 1.0, 1.0),
             Pow::Nova => YELLOW,
             Pow::Warp => MAGENTA,
+            Pow::Tractor => ORANGE,
+            Pow::Freeze => Color::new(0.75, 0.95, 1.0, 1.0),
         }
     }
     fn letter(self) -> &'static str {
@@ -213,6 +235,8 @@ impl Pow {
             Pow::Shield => "S",
             Pow::Nova => "N",
             Pow::Warp => "H",
+            Pow::Tractor => "C",
+            Pow::Freeze => "F",
         }
     }
 }
@@ -485,6 +509,13 @@ pub struct Game {
     pub god: bool,
     pub debug_log: bool,
     drops_left: u32,
+    tractor_t: f32,
+    wings: Vec<Kind>,
+    freeze_t: f32,
+    colony: f32,
+    comets_left: u32,
+    comet_t: f32,
+    raider_t: f32,
     hits_taken: u32,
     pub settings: Settings,
     credits: u32,
@@ -502,11 +533,12 @@ pub struct Game {
 
 
 fn mode_for(stage: u32) -> Mode {
-    match (stage - 1) % 6 {
-        0 | 3 => Mode::Swarm,
+    match (stage - 1) % 7 {
+        0 | 4 => Mode::Swarm,
         1 => Mode::Siege,
         2 => Mode::Orbit,
-        4 => Mode::Gauntlet,
+        3 => Mode::Comet,
+        5 => Mode::Gauntlet,
         _ => Mode::Boss,
     }
 }
@@ -516,8 +548,21 @@ fn mode_name(m: Mode) -> &'static str {
         Mode::Swarm => "SWARM",
         Mode::Siege => "SIEGE",
         Mode::Orbit => "ORBIT",
+        Mode::Comet => "COMET STORM",
         Mode::Gauntlet => "BONUS GAUNTLET",
         Mode::Boss => "WARNING: HIVE QUEEN",
+    }
+}
+
+/// Where captured wingman `i` flies relative to the player.
+fn wing_pos(mode: Mode, pos: Vec2, ang: f32, i: usize) -> Vec2 {
+    if mode == Mode::Orbit {
+        polar(ORBIT_R, ang + [-0.17, 0.17, -0.34][i.min(2)])
+    } else {
+        let flip = if pos.x < 120.0 { -1.0 } else { 1.0 };
+        let off = [vec2(-46.0, 8.0), vec2(46.0, 8.0), vec2(-92.0 * flip, 16.0)][i.min(2)];
+        let w = pos + off;
+        vec2(w.x.clamp(22.0, W - 22.0), w.y)
     }
 }
 
@@ -581,6 +626,8 @@ impl Game {
                 shield: false,
                 weapon_t: 0.0,
                 bank: 0.0,
+                y: PY,
+                vy: 0.0,
             },
             shots: vec![],
             eshots: vec![],
@@ -620,6 +667,13 @@ impl Game {
             god: false,
             debug_log: false,
             drops_left: 0,
+            tractor_t: 0.0,
+            wings: vec![],
+            freeze_t: 0.0,
+            colony: 0.0,
+            comets_left: 0,
+            comet_t: 0.0,
+            raider_t: 0.0,
             hits_taken: 0,
             settings: Settings::load(),
             credits: 0,
@@ -682,6 +736,7 @@ impl Game {
         self.settings.save();
         self.paused = false;
         self.player.weapon = Weapon::Single;
+        self.wings.clear();
         self.player.shield = false;
         self.player.alive = true;
         self.player.x = 300.0;
@@ -713,6 +768,10 @@ impl Game {
         let d = self.d();
         self.dive_t = (3.0 - d * 0.1).max(1.2);
         self.drops_left = 2;
+        self.tractor_t = 0.0;
+        self.freeze_t = 0.0;
+        self.player.y = PY;
+        self.player.vy = 0.0;
         self.g_hits = 0;
         self.g_total = 0;
         self.bonus = 0;
@@ -727,6 +786,7 @@ impl Game {
             Mode::Swarm => self.setup_swarm(),
             Mode::Siege => self.setup_siege(),
             Mode::Orbit => self.setup_orbit(),
+            Mode::Comet => self.setup_comet(),
             Mode::Gauntlet => self.setup_gauntlet(),
             Mode::Boss => self.setup_boss(),
         }
@@ -802,6 +862,9 @@ impl Game {
                 e.st = St::Siege;
                 e.pos = vec2(70.0 + c as f32 * 46.0, -60.0 - (5 - r) as f32 * 30.0);
                 e.delay = 0.6 + (5 - r) as f32 * 0.12 + c as f32 * 0.03;
+                if (1..=3).contains(&r) && gen_range(0.0, 1.0) < (0.12 + d * 0.03).min(0.5) {
+                    e.split = true;
+                }
                 if r == 5 && (c == 2 || c == 8) {
                     e.carrier = true;
                 }
@@ -840,6 +903,83 @@ impl Game {
         self.lunge_t = 6.0;
     }
 
+    fn setup_comet(&mut self) {
+        let d = self.d();
+        self.colony = 0.0;
+        self.comets_left = 7 + (d as u32 / 2).min(7);
+        self.comet_t = 1.2;
+        self.raider_t = 5.0;
+    }
+
+    fn spawn_comet(&mut self, pos: Vec2, vel: Vec2, tier: i32) {
+        let mut e = Enemy::new(Kind::Comet, 0);
+        e.st = St::Drift;
+        e.pos = pos;
+        e.prev = pos;
+        e.vel = vel;
+        e.r = tier as f32;
+        e.hp = [0, 1, 2, 4][tier as usize];
+        e.scale = [0.0, 0.45, 0.7, 1.0][tier as usize];
+        e.th = gen_range(-1.5, 1.5); // spin
+        e.face = gen_range(0.0, TAU);
+        self.enemies.push(e);
+    }
+
+    fn comet_ai(&mut self, dt: f32) {
+        let d = self.d();
+        if self.phase == Phase::Active {
+            self.comet_t -= dt;
+            if self.comet_t <= 0.0 && self.comets_left > 0 {
+                self.comets_left -= 1;
+                self.comet_t = (3.0 - d * 0.08).max(1.6) * gen_range(0.75, 1.25);
+                let x = gen_range(70.0, W - 70.0);
+                let vel = vec2(gen_range(-45.0, 45.0) - (x - 300.0) * 0.08, (70.0 + d * 5.0 + gen_range(0.0, 35.0)) * self.settings.speed_mul());
+                self.spawn_comet(vec2(x, -60.0), vel, 3);
+            }
+            // raiders ride in with the storm and shoot
+            self.raider_t -= dt;
+            if self.raider_t <= 0.0 && self.comets_left > 0 {
+                self.raider_t = (6.0 - d * 0.15).max(3.0) * gen_range(0.7, 1.3);
+                let n = 2 + (d as usize / 6).min(1);
+                let left = gen_range(0, 2) == 0;
+                for j in 0..n {
+                    let mut e = Enemy::new(Kind::Stinger, 0);
+                    e.st = St::Drift;
+                    e.pos = vec2(if left { -30.0 - j as f32 * 40.0 } else { W + 30.0 + j as f32 * 40.0 }, 140.0 + j as f32 * 30.0);
+                    e.prev = e.pos;
+                    e.vel = vec2(if left { 150.0 } else { -150.0 }, 70.0 + d * 4.0);
+                    e.shots = 2;
+                    e.fire_cd = gen_range(0.5, 1.5);
+                    self.enemies.push(e);
+                }
+            }
+        }
+        // comets reaching the colony
+        let mut dmg = 0.0;
+        for e in &mut self.enemies {
+            if e.kind == Kind::Comet && e.pos.y > H + 20.0 && !e.dead {
+                e.dead = true;
+                dmg += [0.0, 5.0, 8.0, 14.0][e.r as usize];
+            }
+        }
+        if dmg > 0.0 {
+            self.colony += dmg;
+            self.fx.shake = self.fx.shake.max(7.0);
+            self.sfx.play(&self.sfx.big_boom, 0.5);
+            self.rumble.push((0.5, 0.3, 250));
+            self.fx.popup(vec2(300.0, H - 90.0), "COLONY HIT!".into(), RED);
+            if self.colony >= 100.0 {
+                self.colony = 0.0;
+                self.fx.popup(vec2(300.0, 400.0), "COLONY LOST".into(), RED);
+                self.player.shield = false;
+                self.player.invuln = 0.0;
+                if self.player.alive {
+                    self.kill_player();
+                }
+            }
+        }
+    }
+
     fn setup_gauntlet(&mut self) {
         let t1 = [v2(-40.0, 150.0), v2(200.0, 150.0), v2(250.0, 450.0), v2(300.0, 450.0), v2(350.0, 450.0), v2(400.0, 150.0), v2(640.0, 150.0)];
         let t2 = [v2(300.0, -40.0), v2(300.0, 300.0), v2(80.0, 350.0), v2(100.0, 500.0), v2(120.0, 650.0), v2(500.0, 650.0), v2(640.0, 480.0)];
@@ -864,7 +1004,7 @@ impl Game {
 
     fn setup_boss(&mut self) {
         let d = self.d();
-        let cycle = (self.stage - 1) / 6;
+        let cycle = (self.stage - 1) / 7;
         let hp = 90 + (d * 5.0) as i32;
         self.boss = Some(Boss {
             pos: vec2(300.0, -170.0),
@@ -1094,7 +1234,7 @@ impl Game {
         // stage complete?
         if self.phase == Phase::Active {
             let left = self.enemies.iter().any(|e| e.kind != Kind::Saucer);
-            if !left && self.boss.is_none() {
+            if !left && self.boss.is_none() && !(self.mode == Mode::Comet && self.comets_left > 0) {
                 if self.debug_log {
                     println!("STAGE {:02} {:?} time {:.1}s would-be-hits {}", self.stage, self.mode, self.stage_t, self.hits_taken);
                 }
@@ -1119,14 +1259,19 @@ impl Game {
             b.update(dt);
         }
         self.update_shots(dt);
-        match self.mode {
-            Mode::Swarm => self.swarm_ai(dt),
-            Mode::Siege => self.siege_ai(dt),
-            Mode::Orbit => self.orbit_ai(dt),
-            Mode::Gauntlet => {}
-            Mode::Boss => self.boss_ai(dt),
+        self.freeze_t = (self.freeze_t - dt).max(0.0);
+        if self.freeze_t <= 0.0 {
+            match self.mode {
+                Mode::Swarm => self.swarm_ai(dt),
+                Mode::Siege => self.siege_ai(dt),
+                Mode::Orbit => self.orbit_ai(dt),
+                Mode::Comet => self.comet_ai(dt),
+                Mode::Gauntlet => {}
+                Mode::Boss => self.boss_ai(dt),
+            }
+            self.move_enemies(dt);
         }
-        self.move_enemies(dt);
+        self.update_tractor(dt);
         self.collide();
         self.update_caps(dt);
         self.update_nova(dt);
@@ -1135,6 +1280,62 @@ impl Game {
             self.chain = 0;
         }
         self.enemies.retain(|e| !e.dead);
+    }
+
+    fn update_tractor(&mut self, dt: f32) {
+        if self.tractor_t <= 0.0 {
+            return;
+        }
+        self.tractor_t -= dt;
+        let p = &self.player;
+        let (org, fwd) = if self.mode == Mode::Orbit { (p.pos, (CEN - p.pos).normalize_or_zero()) } else { (p.pos, vec2(0.0, -1.0)) };
+        let active = p.alive && self.tractor_t > 0.0 && self.wings.len() < 3;
+        let mut caught = vec![];
+        for (i, e) in self.enemies.iter_mut().enumerate() {
+            if e.dead || matches!(e.kind, Kind::Saucer | Kind::Comet) || e.st == St::Wait || (e.st == St::Siege && e.delay > 0.0) {
+                continue;
+            }
+            if e.st == St::Pulled {
+                if !active {
+                    e.st = St::Drift;
+                    e.vel = -fwd * 160.0;
+                    continue;
+                }
+                e.pos += (org - e.pos).normalize_or_zero() * 300.0 * dt;
+                e.face += dt * 9.0;
+                if e.pos.distance(org) < 34.0 {
+                    caught.push(i);
+                }
+                continue;
+            }
+            if !active {
+                continue;
+            }
+            let rel = e.pos - org;
+            let along = rel.dot(fwd);
+            let across = (rel - fwd * along).length();
+            if along > 20.0 && along < 320.0 && across < 18.0 + along * 0.12 {
+                e.st = St::Pulled;
+                e.shots = 0;
+            }
+        }
+        for i in caught {
+            if self.wings.len() >= 3 {
+                break;
+            }
+            let e = &mut self.enemies[i];
+            e.dead = true;
+            let (k, pos, pts) = (e.kind, e.pos, e.points());
+            self.wings.push(k);
+            let got = self.add_score(pts * 2, false);
+            self.fx.ring(pos, ORANGE, 90.0, 0.3);
+            self.fx.popup(pos - vec2(0.0, 30.0), format!("CAPTURED {got}"), ORANGE);
+            self.sfx.play(&self.sfx.power, 0.5);
+            self.rumble.push((0.2, 0.5, 120));
+        }
+        if self.wings.len() >= 3 {
+            self.tractor_t = self.tractor_t.min(0.3);
+        }
     }
 
     fn update_player(&mut self, dt: f32, inp: &Input) {
@@ -1188,7 +1389,14 @@ impl Game {
             if p.x <= 28.0 || p.x >= W - 28.0 {
                 p.vx = 0.0;
             }
-            let goal = vec2(p.x, PY);
+            // free movement in the lower part of the screen
+            let ymin = if self.mode == Mode::Siege { 690.0 } else { 560.0 };
+            p.vy += (inp.axis_y * 330.0 - p.vy) * accel;
+            p.y = (p.y + p.vy * dt).clamp(ymin, PY);
+            if p.y <= ymin || p.y >= PY {
+                p.vy = 0.0;
+            }
+            let goal = vec2(p.x, p.y);
             p.pos = p.pos.lerp(goal, 1.0 - (-dt * 18.0).exp());
             p.bank += (p.vx / 400.0 * 0.22 - p.bank) * accel;
         }
@@ -1203,7 +1411,7 @@ impl Game {
             Weapon::Single => 1,
             Weapon::Twin => 2,
             Weapon::Spread => 3,
-        };
+        } + self.wings.len();
         let max_volleys = if self.mode == Mode::Orbit { 3 } else { 2 };
         let room = !arcade || self.shots.len() < per_volley * max_volleys;
         let want = if arcade {
@@ -1247,6 +1455,11 @@ impl Game {
                     fire(8.0, 0.17);
                 }
             }
+            for i in 0..self.wings.len() {
+                let wp = wing_pos(self.mode, p.pos, p.ang, i);
+                let wf = if orbit { (CEN - wp).normalize_or_zero() } else { fwd };
+                self.shots.push(Shot { pos: wp + wf * 16.0, vel: wf * speed, orbit });
+            }
             self.sfx.play(&self.sfx.shoot, 0.32);
         }
 
@@ -1274,11 +1487,12 @@ impl Game {
                 s.pos.y > -30.0 && s.pos.x > -30.0 && s.pos.x < W + 30.0
             }
         });
+        let frozen = if self.freeze_t > 0.0 { 0.0 } else { 1.0 };
         for s in &mut self.eshots {
             if s.orbit {
                 s.vel *= (dt * 0.9).exp();
             }
-            s.pos += s.vel * dt;
+            s.pos += s.vel * dt * frozen;
         }
         self.eshots.retain(|s| s.pos.y < H + 30.0 && s.pos.y > -40.0 && s.pos.x > -40.0 && s.pos.x < W + 40.0);
     }
@@ -1658,7 +1872,7 @@ impl Game {
             self.fx.shake = 18.0;
             self.sfx.play(&self.sfx.big_boom, 1.0);
             self.rumble.push((1.0, 1.0, 1200));
-            let pts = 20000 + 5000 * ((self.stage - 1) / 6);
+            let pts = 20000 + 5000 * ((self.stage - 1) / 7);
             self.add_score(pts, false);
             self.fx.popup(b.pos, format!("{pts}"), YELLOW);
             for e in &mut self.enemies {
@@ -1797,6 +2011,24 @@ impl Game {
                         e.st = St::Ring;
                     }
                 }
+                St::Pulled => {}
+                St::Drift => {
+                    e.pos += e.vel * spd * dt;
+                    if e.kind != Kind::Comet && (e.pos.x < 20.0 && e.vel.x < 0.0 && e.pos.y > 0.0 || e.pos.x > W - 20.0 && e.vel.x > 0.0 && e.mini) {
+                        e.vel.x = -e.vel.x;
+                    }
+                    if e.shots > 0 {
+                        e.fire_cd -= dt;
+                        if e.fire_cd <= 0.0 && e.pos.y > 60.0 && e.pos.y < PY - 160.0 && e.pos.x > 0.0 && e.pos.x < W && palive {
+                            e.shots -= 1;
+                            e.fire_cd = 0.9;
+                            shots.push(e.pos);
+                        }
+                    }
+                    if e.pos.y > H + 60.0 || e.pos.y < -120.0 || e.pos.x < -260.0 || e.pos.x > W + 260.0 {
+                        e.dead = true;
+                    }
+                }
                 St::Cross => {
                     e.pos += e.vel * dt;
                     e.pos.y = 82.0 + (e.anim * 3.0).sin() * 6.0;
@@ -1813,7 +2045,11 @@ impl Game {
                 let target = art::angle_down(out);
                 e.face += wrap(target - e.face) * (1.0 - (-dt * 10.0).exp());
             } else {
-                e.scale = if e.st == St::Siege { 0.8 } else { 1.0 };
+                if e.kind == Kind::Comet {
+                    e.face += e.th * dt;
+                    continue;
+                }
+                e.scale = if e.st == St::Siege { 0.8 } else if e.mini { 0.6 } else { 1.0 };
                 let vel = (e.pos - e.prev) / dt.max(1e-4);
                 let target = if matches!(e.st, St::Form | St::Siege | St::Cross | St::Wait) || vel.length() < 40.0 {
                     0.0
@@ -1868,7 +2104,33 @@ impl Game {
             Kind::Stinger => GREEN,
             Kind::Warden => VIOLET,
             Kind::Saucer => RED,
+            Kind::Comet => Color::new(0.6, 0.85, 1.0, 1.0),
         };
+        let (tier, split, evel) = (self.enemies[i].r as i32, self.enemies[i].split, self.enemies[i].vel);
+        if kind == Kind::Comet && tier > 1 {
+            let v = if evel == Vec2::ZERO { vec2(0.0, 90.0) } else { evel };
+            for s in [-1.0f32, 1.0] {
+                let (sn, cs) = (0.55 * s).sin_cos();
+                let nv = vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs) * 1.2;
+                self.spawn_comet(pos + vec2(s * 10.0, 0.0), nv, tier - 1);
+            }
+            self.fx.shards(pos, vec2(0.0, 1.0), 8);
+        }
+        if split {
+            let d = self.d();
+            for s in [-1.0f32, 1.0] {
+                let mut e = Enemy::new(kind, 0);
+                e.st = St::Drift;
+                e.mini = true;
+                e.pos = pos + vec2(s * 12.0, 0.0);
+                e.prev = e.pos;
+                e.vel = vec2(s * 110.0, 95.0 + d * 5.0);
+                e.shots = 1;
+                e.fire_cd = gen_range(0.3, 1.0);
+                self.enemies.push(e);
+            }
+            self.fx.popup(pos, "SPLIT!".into(), MAGENTA);
+        }
         let scale = match kind {
             Kind::Warden => 1.4,
             Kind::Saucer => 1.6,
@@ -1901,14 +2163,21 @@ impl Game {
         if random_drop {
             self.drops_left -= 1;
         }
-        if (carrier || random_drop) && self.mode != Mode::Gauntlet {
+        let saucer = kind == Kind::Saucer;
+        if (carrier || random_drop || saucer) && self.mode != Mode::Gauntlet {
             let r = gen_range(0, 100);
-            let kind = if r < 34 {
+            let kind = if saucer {
+                if r < 50 { Pow::Freeze } else { Pow::Tractor }
+            } else if r < 28 {
                 Pow::Twin
-            } else if r < 54 {
+            } else if r < 44 {
                 Pow::Spread
-            } else if r < 70 {
+            } else if r < 56 {
                 Pow::Shield
+            } else if r < 68 {
+                Pow::Tractor
+            } else if r < 78 {
+                Pow::Freeze
             } else if r < 93 || self.stage < 2 || self.warp_pending || !self.settings.warp {
                 Pow::Nova
             } else {
@@ -1941,7 +2210,11 @@ impl Game {
         p.alive = false;
         p.respawn = 2.4;
         p.weapon = Weapon::Single;
+        p.y = PY;
+        p.vy = 0.0;
         let pos = p.pos;
+        self.wings.clear();
+        self.tractor_t = 0.0;
         self.lives -= 1;
         self.fx.explode(pos, CYAN, 2.4);
         self.fx.flash = 0.5;
@@ -2027,6 +2300,17 @@ impl Game {
                 player_hit = true;
                 self.eshots.swap_remove(k);
                 continue;
+            }
+            if self.player.alive {
+                let hitw = (0..self.wings.len()).find(|&w| wing_pos(self.mode, pp, self.player.ang, w).distance(p) < 14.0 + r);
+                if let Some(w) = hitw {
+                    let wp = wing_pos(self.mode, pp, self.player.ang, w);
+                    self.wings.remove(w);
+                    self.fx.explode(wp, ORANGE, 0.9);
+                    self.sfx.play(&self.sfx.boom, 0.5);
+                    self.eshots.swap_remove(k);
+                    continue;
+                }
             }
             k += 1;
         }
@@ -2167,6 +2451,19 @@ impl Game {
             Pow::Nova => {
                 self.nova = 1.0;
                 "NOVA READY"
+            }
+            Pow::Tractor => {
+                if self.wings.len() >= 3 {
+                    self.add_score(2000, false);
+                    "WINGS FULL 2000"
+                } else {
+                    self.tractor_t = 4.5;
+                    "TRACTOR BEAM"
+                }
+            }
+            Pow::Freeze => {
+                self.freeze_t = 4.0;
+                "TIME FREEZE"
             }
             Pow::Warp => {
                 self.warp_pending = true;
@@ -2319,6 +2616,7 @@ impl Game {
             Kind::Warden if e.hp <= 1 => (&a.warden_dmg[frame], 66.0),
             Kind::Warden => (&a.warden[frame], 66.0),
             Kind::Saucer => (&a.saucer, 100.0),
+            Kind::Comet => (&a.comet, 104.0),
         }
     }
 
@@ -2329,6 +2627,11 @@ impl Game {
         for b in &self.barriers {
             draw_texture_ex(&b.tex, b.origin.x + 4.0, b.origin.y + 7.0, Color::new(0.0, 0.0, 0.0, 0.4), DrawTextureParams { dest_size: Some(vec2(BW, BH)), ..Default::default() });
             draw_texture_ex(&b.tex, b.origin.x, b.origin.y, WHITE, DrawTextureParams { dest_size: Some(vec2(BW, BH)), ..Default::default() });
+        }
+        if self.mode == Mode::Comet {
+            // the colony world on the horizon
+            let dmg = (self.colony / 100.0).clamp(0.0, 1.0);
+            spr(&a.planet, vec2(300.0, H + 540.0), 1500.0, 0.0, Color::new(0.55 + 0.4 * dmg, 0.6 - 0.2 * dmg, 0.75 - 0.3 * dmg, 1.0));
         }
         self.fx.draw_smoke(a);
         self.fx.draw_shards();
@@ -2382,6 +2685,22 @@ impl Game {
             spr_wh(tex, p.pos, vec2(w, 62.0), pang, WHITE);
         }
 
+        // captured wingmen
+        if p.alive && !blink && self.scene != Scene::GameOver {
+            for (i, &k) in self.wings.iter().enumerate() {
+                let wp = wing_pos(self.mode, p.pos, p.ang, i);
+                let fwd = if self.mode == Mode::Orbit { (CEN - wp).normalize_or_zero() } else { vec2(0.0, -1.0) };
+                let frame = ((self.t * 9.0) as usize + i) % 4;
+                let t = match k {
+                    Kind::Warden => &a.warden[frame],
+                    Kind::Stinger => &a.stinger[frame],
+                    _ => &a.drone[frame],
+                };
+                spr(t, wp + vec2(6.0, 10.0), 46.0, art::angle_down(fwd), Color::new(0.0, 0.0, 0.0, 0.35));
+                spr(t, wp, 46.0, art::angle_down(fwd), Color::new(0.85, 1.0, 1.0, 1.0));
+            }
+        }
+
         // capsules (body)
         for c in &self.caps {
             let bob = 1.0 + (c.t * 6.0).sin() * 0.06;
@@ -2404,6 +2723,25 @@ impl Game {
                 if e.flash > 0.0 {
                     spr(t, e.pos, sz * e.scale, e.face, Color::new(1.0, 1.0, 1.0, e.flash));
                 }
+                if e.kind == Kind::Comet {
+                    let back = -e.vel.normalize_or_zero();
+                    let sc = e.scale;
+                    for k in 1..7 {
+                        let f = k as f32 / 7.0;
+                        spr(&a.glow, e.pos + back * (14.0 + 26.0 * k as f32) * sc, (90.0 - 50.0 * f) * sc, 0.0, Color::new(0.35, 0.7, 1.0, 0.32 * (1.0 - f)));
+                    }
+                    spr(&a.glow, e.pos, 120.0 * sc, 0.0, Color::new(0.5, 0.8, 1.0, 0.25));
+                }
+                if e.split {
+                    let pulse = 0.5 + 0.5 * (self.t * 8.0 + e.pos.x).sin();
+                    spr(&a.glow, e.pos, 52.0 * e.scale, 0.0, Color::new(1.0, 0.2, 0.9, 0.2 + 0.3 * pulse));
+                }
+                if self.freeze_t > 0.0 {
+                    spr(t, e.pos, sz * e.scale, e.face, Color::new(0.4, 0.8, 1.0, 0.45));
+                }
+                if e.st == St::Pulled {
+                    spr(&a.glow, e.pos, 60.0, 0.0, Color::new(1.0, 0.6, 0.2, 0.5));
+                }
                 if e.carrier {
                     let pulse = 0.5 + 0.5 * (self.t * 6.0).sin();
                     spr(&a.glow, e.pos, 70.0 * e.scale, 0.0, Color::new(1.0, 0.7, 0.2, 0.25 + 0.25 * pulse));
@@ -2424,6 +2762,26 @@ impl Game {
                 spr(&a.glow, b.core(), 120.0, 0.0, Color::new(1.0, 0.2, 0.15, 0.35 * pulse + b.flash * 0.5));
                 if b.flash > 0.0 {
                     spr(&a.queen, b.pos, 200.0, 0.0, Color::new(1.0, 0.6, 0.6, b.flash * 0.5));
+                }
+            }
+            // tractor beam
+            if p.alive && self.tractor_t > 0.0 {
+                let fwd = if self.mode == Mode::Orbit { (CEN - p.pos).normalize_or_zero() } else { vec2(0.0, -1.0) };
+                let k = self.tractor_t.min(0.4) / 0.4;
+                let flick = 0.85 + 0.15 * (self.t * 31.0).sin();
+                spr_wh(&a.glow, p.pos + fwd * 170.0, vec2(90.0, 360.0), pang, Color::new(1.0, 0.55, 0.15, 0.35 * k * flick));
+                spr_wh(&a.glow, p.pos + fwd * 170.0, vec2(30.0, 340.0), pang, Color::new(1.0, 0.85, 0.5, 0.35 * k));
+                for j in 0..5 {
+                    let f = (self.t * 1.6 + j as f32 / 5.0).fract();
+                    let dd = 320.0 * (1.0 - f);
+                    spr(&a.ring, p.pos + fwd * dd, 18.0 + dd * 0.22, 0.0, Color::new(1.0, 0.6, 0.2, 0.6 * k * f));
+                }
+            }
+            // wingmen engines
+            if p.alive && !blink {
+                for i in 0..self.wings.len() {
+                    let wp = wing_pos(self.mode, p.pos, p.ang, i);
+                    spr(&a.glow, wp, 40.0, 0.0, Color::new(0.3, 0.9, 1.0, 0.3));
                 }
             }
             // player engine + shield
@@ -2532,6 +2890,30 @@ impl Game {
             }
         }
 
+        // colony integrity (comet stage)
+        if self.mode == Mode::Comet && self.scene == Scene::Play {
+            let (x, y, w, h) = (150.0, 72.0, W - 230.0, 10.0);
+            let dmg = (self.colony / 100.0).clamp(0.0, 1.0);
+            let hp = 1.0 - dmg;
+            let c = if hp > 0.6 { GREEN } else if hp > 0.3 { YELLOW } else { RED };
+            let flash = hp > 0.3 || (self.t * 8.0).sin() > 0.0;
+            font::right("COLONY", x - 10.0, y - 1.0, 2.0, c);
+            draw_rectangle(x - 2.0, y - 2.0, w + 4.0, h + 4.0, Color::new(0.0, 0.0, 0.0, 0.6));
+            let segs = 30;
+            let sw = w / segs as f32;
+            for i in 0..segs {
+                let f = (i as f32 + 0.5) / segs as f32;
+                if f < hp && flash {
+                    draw_rectangle(x + i as f32 * sw + 0.5, y, sw - 1.0, h, c);
+                } else {
+                    draw_rectangle(x + i as f32 * sw + 0.5, y, sw - 1.0, h, Color::new(0.15, 0.15, 0.22, 1.0));
+                }
+            }
+            font::text(&format!("{}", self.comets_left), x + w + 10.0, y - 1.0, 2.0, Color::new(0.6, 0.85, 1.0, 1.0));
+        }
+        if self.freeze_t > 0.0 && (self.freeze_t > 1.0 || (self.t * 10.0).sin() > 0.0) {
+            font::center("TIME FREEZE", 300.0, 100.0, 2.4, Color::new(0.75, 0.95, 1.0, 1.0));
+        }
         // lives
         for i in 0..self.lives.clamp(0, 7) {
             spr(&self.art.player, vec2(28.0 + i as f32 * 26.0, H - 22.0), 30.0, 0.0, WHITE);
@@ -2556,6 +2938,11 @@ impl Game {
         }
         if self.player.shield {
             font::text("SHLD", x, H - 28.0, 1.8, Color::new(0.4, 0.6, 1.0, 1.0));
+            x += font::width("SHLD", 1.8) + 10.0;
+        }
+        if !self.wings.is_empty() {
+            let t = format!("WING{}", self.wings.len());
+            font::text(&t, x, H - 28.0, 1.8, ORANGE);
         }
         if self.warp_pending {
             font::text("WARP", x + 50.0, H - 28.0, 1.8, MAGENTA);
@@ -2704,7 +3091,7 @@ impl Game {
                     font::text(txt, 270.0, y - 8.0, 2.4, *c);
                 }
                 spr(&a.orb, vec2(210.0, 580.0), 30.0, 0.0, YELLOW);
-                font::text("CARRIERS DROP POWER-UPS", 250.0, 573.0, 1.8, YELLOW);
+                font::text("CARRIERS AND SAUCERS DROP POWER-UPS", 250.0, 573.0, 1.8, YELLOW);
             }
             1 => {
                 font::center("- TOP PILOTS -", 300.0, 230.0, 2.6, YELLOW);
@@ -2780,6 +3167,15 @@ impl Game {
 
     pub fn debug_boss_hp(&self) -> Option<(i32, i32)> {
         self.boss.as_ref().map(|b| (b.hp, b.max_hp))
+    }
+
+    pub fn debug_give(&mut self, what: &str) {
+        let k = match what {
+            "freeze" => Pow::Freeze,
+            _ => Pow::Tractor,
+        };
+        let pos = self.player.pos;
+        self.collect(k, pos);
     }
 
     pub fn debug_shield(&mut self) {

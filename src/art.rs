@@ -545,6 +545,39 @@ fn saucer(p: Vec2) -> Option<Surf> {
     out
 }
 
+/// Comet nucleus: lumpy icy rock with craters and glowing fissures. Extent 48.
+fn comet(p: Vec2) -> Option<Surf> {
+    let a = p.y.atan2(p.x);
+    let lump = 34.0 + 9.0 * (fbm(v(a.cos(), a.sin()) * 1.7 + v(3.0, 1.0), 3, 601) - 0.5) + 2.5 * (3.0 * a + 0.7).sin();
+    let d = p.length() - lump;
+    if d >= 0.0 {
+        return None;
+    }
+    let mut h = bevel(d, 20.0) * 15.0 + fbm(p * 0.2, 5, 603) * 4.0;
+    let rock = fbm(p * 0.08 + v(7.0, 2.0), 4, 605);
+    let mut col = mix3(vec3(0.3, 0.28, 0.33), vec3(0.66, 0.78, 0.92), smooth(0.42, 0.72, rock));
+    let mut emit = Vec3::ZERO;
+    for i in 0..8 {
+        let c = v(hash(i, 1, 611) - 0.5, hash(i, 2, 611) - 0.5) * 52.0;
+        let r = 3.5 + hash(i, 3, 611) * 7.5;
+        let dist = (p - c).length();
+        if dist < r {
+            h -= (1.0 - (dist / r).powi(2)) * r * 0.45;
+            col *= 0.72;
+        } else if dist < r + 1.6 {
+            h += 1.0;
+            col *= 1.12;
+        }
+    }
+    let f = (fbm(p * 0.11 + v(1.0, 9.0), 4, 621) - 0.5).abs();
+    if f < 0.016 && d < -3.0 {
+        h -= 1.2;
+        col = vec3(0.45, 0.85, 1.0);
+        emit = vec3(0.35, 0.85, 1.3);
+    }
+    Some(Surf::new(h, col).metal(0.6, 45.0, 0.35).glow(emit))
+}
+
 /// Hive Queen: the boss core. Faces down. Extent 96.
 fn queen(p: Vec2) -> Option<Surf> {
     let ax = v(p.x.abs(), p.y);
@@ -820,6 +853,7 @@ pub struct Art {
     pub warden: Vec<Texture2D>,
     pub warden_dmg: Vec<Texture2D>,
     pub saucer: Texture2D,
+    pub comet: Texture2D,
     pub queen: Texture2D,
     pub plate: Texture2D,
     pub pod: Texture2D,
@@ -995,6 +1029,7 @@ pub fn build() -> Art {
         warden: frames(&|p, f| warden(p, f, false)),
         warden_dmg: frames(&|p, f| warden(p, f, true)),
         saucer: bake(160, 48.0, saucer),
+        comet: bake(160, 48.0, comet),
         queen: bake(320, 96.0, queen),
         plate: bake(64, 20.0, armor_plate),
         pod: bake(80, 24.0, pod),
