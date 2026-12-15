@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=STARHIVE
+GenericName=Arcade Shooter
+Comment=A neon arcade shoot 'em up
+Exec=starhive
+Icon=starhive
+Terminal=false
+Categories=Game;ArcadeGame;
+Keywords=shooter;arcade;space;shmup;
