@@ -156,6 +156,14 @@ async fn main() {
         if autofire {
             input.fire = true;
             input.axis_x = (get_time() as f32 * 0.9).sin();
+            if let Some(dx) = game.debug_boss_dx() {
+                input.axis_x = (dx / 30.0).clamp(-1.0, 1.0);
+            }
+        }
+        if frames % 120 == 0 {
+            if let (Some((hp, max)), true) = (game.debug_boss_hp(), autofire) {
+                println!("boss hp {hp}/{max}");
+            }
         }
         game.pad_name = input.pad_name.clone();
         acc += get_frame_time().min(0.1);

@@ -1978,9 +1978,10 @@ impl Game {
             }
             return true;
         }
-        // armoured shell deflects
+        // armoured shell deflects, except the open channel below the eye
         let q = (sp - b.pos) / vec2(48.0, 60.0);
-        if q.length() < 1.0 {
+        let in_channel = (sp.x - b.core().x).abs() < 22.0 && sp.y > b.core().y;
+        if q.length() < 1.0 && !in_channel {
             b.deflects += 1;
             if b.deflects >= 14 {
                 b.deflects = 0;
@@ -2659,6 +2660,15 @@ impl Game {
 impl Game {
     pub fn debug_operator(&mut self) {
         self.enter_operator();
+    }
+
+    /// Test aid: x offset from the player to the boss core (None when no boss).
+    pub fn debug_boss_dx(&self) -> Option<f32> {
+        self.boss.as_ref().map(|b| b.core().x - self.player.pos.x)
+    }
+
+    pub fn debug_boss_hp(&self) -> Option<(i32, i32)> {
+        self.boss.as_ref().map(|b| (b.hp, b.max_hp))
     }
 
     pub fn debug_shield(&mut self) {
