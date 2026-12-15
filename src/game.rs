@@ -170,6 +170,7 @@ struct Player {
     cd: f32,
     weapon: Weapon,
     shield: bool,
+    weapon_t: f32,
     bank: f32,
 }
 
@@ -482,6 +483,9 @@ pub struct Game {
     initials: [u8; 3],
     ini_pos: usize,
     pub god: bool,
+    pub debug_log: bool,
+    drops_left: u32,
+    hits_taken: u32,
     pub settings: Settings,
     credits: u32,
     op_sel: usize,
@@ -575,6 +579,7 @@ impl Game {
                 cd: 0.0,
                 weapon: Weapon::Single,
                 shield: false,
+                weapon_t: 0.0,
                 bank: 0.0,
             },
             shots: vec![],
@@ -613,6 +618,9 @@ impl Game {
             initials: [b'A', b'A', b'A'],
             ini_pos: 0,
             god: false,
+            debug_log: false,
+            drops_left: 0,
+            hits_taken: 0,
             settings: Settings::load(),
             credits: 0,
             op_sel: 0,
@@ -703,7 +711,8 @@ impl Game {
         self.form_t = 0.0;
         self.breathe = 0.0;
         let d = self.d();
-        self.dive_t = (3.5 - d * 0.1).max(1.5);
+        self.dive_t = (3.0 - d * 0.1).max(1.2);
+        self.drops_left = 2;
         self.g_hits = 0;
         self.g_total = 0;
         self.bonus = 0;
@@ -735,7 +744,7 @@ impl Game {
                 layout.push((Kind::Stinger, c as f32 - 3.5, r as f32));
             }
         }
-        for r in 3..5 {
+        for r in 3..6 {
             for c in 0..10 {
                 layout.push((Kind::Drone, c as f32 - 4.5, r as f32));
             }
@@ -765,7 +774,7 @@ impl Game {
                     carriers += 1;
                 }
                 e.fire_cd = gen_range(0.6, 2.5);
-                e.shots = if gen_range(0.0, 1.0) < 0.15 + d * 0.03 { 1 } else { 0 };
+                e.shots = if gen_range(0.0, 1.0) < 0.35 + d * 0.05 { 1 } else { 0 };
                 self.enemies.push(e);
             }
         }
@@ -773,27 +782,27 @@ impl Game {
 
     fn setup_siege(&mut self) {
         let d = self.d();
-        self.siege_start_y = 140.0 + (d * 6.0).min(60.0);
+        self.siege_start_y = 120.0 + (d * 6.0).min(60.0);
         self.siege_origin = vec2(70.0, self.siege_start_y);
         self.siege_dir = 1.0;
         self.siege_step_t = 0.5;
         self.siege_fire_t = 2.0;
         self.ufo_t = gen_range(10.0, 16.0);
         self.slots.clear();
-        for r in 0..5 {
+        for r in 0..6 {
             for c in 0..11 {
                 let kind = match r {
                     0 => Kind::Warden,
-                    1 | 2 => Kind::Stinger,
+                    1..=3 => Kind::Stinger,
                     _ => Kind::Drone,
                 };
                 let i = self.slots.len();
                 self.slots.push(vec2(c as f32, r as f32));
                 let mut e = Enemy::new(kind, i);
                 e.st = St::Siege;
-                e.pos = vec2(70.0 + c as f32 * 46.0, -60.0 - (4 - r) as f32 * 30.0);
-                e.delay = 0.6 + (4 - r) as f32 * 0.12 + c as f32 * 0.03;
-                if r == 4 && (c == 2 || c == 8) {
+                e.pos = vec2(70.0 + c as f32 * 46.0, -60.0 - (5 - r) as f32 * 30.0);
+                e.delay = 0.6 + (5 - r) as f32 * 0.12 + c as f32 * 0.03;
+                if r == 5 && (c == 2 || c == 8) {
                     e.carrier = true;
                 }
                 self.enemies.push(e);
@@ -808,7 +817,7 @@ impl Game {
     fn setup_orbit(&mut self) {
         // three rings of slots: (radius, base angle)
         self.slots.clear();
-        for (r, n) in [(105.0, 8), (165.0, 12), (225.0, 12)] {
+        for (r, n) in [(95.0, 8), (145.0, 10), (195.0, 12), (240.0, 10)] {
             for j in 0..n {
                 self.slots.push(vec2(r, j as f32 * TAU / n as f32));
             }
@@ -816,10 +825,10 @@ impl Game {
         let kinds = [Kind::Drone, Kind::Stinger, Kind::Drone, Kind::Warden];
         let mut slot = 0;
         for w in 0..4 {
-            let n = if w == 0 { 8 } else { 8 };
+            let n = 10;
             for j in 0..n {
                 let kind = if w == 3 && j % 2 == 1 { Kind::Stinger } else { kinds[w] };
-                let mut e = Enemy::new(kind, slot % 32);
+                let mut e = Enemy::new(kind, slot % 40);
                 slot += 1;
                 e.delay = 1.8 + w as f32 * 4.2 + j as f32 * 0.12;
                 e.th = j as f32 * TAU / n as f32 + w as f32 * 0.4;
@@ -1086,6 +1095,10 @@ impl Game {
         if self.phase == Phase::Active {
             let left = self.enemies.iter().any(|e| e.kind != Kind::Saucer);
             if !left && self.boss.is_none() {
+                if self.debug_log {
+                    println!("STAGE {:02} {:?} time {:.1}s would-be-hits {}", self.stage, self.mode, self.stage_t, self.hits_taken);
+                }
+                self.hits_taken = 0;
                 self.phase = Phase::Clear;
                 self.phase_t = 0.0;
                 if self.mode == Mode::Gauntlet {
@@ -1144,6 +1157,14 @@ impl Game {
             return;
         }
         p.invuln -= dt;
+        // weapon upgrades are temporary: WIDE falls back to TWIN, TWIN to single
+        if p.weapon != Weapon::Single && p.alive {
+            p.weapon_t -= dt;
+            if p.weapon_t <= 0.0 {
+                p.weapon = if p.weapon == Weapon::Spread { Weapon::Twin } else { Weapon::Single };
+                p.weapon_t = 12.0;
+            }
+        }
         let accel = 1.0 - (-dt * 16.0).exp();
         if self.mode == Mode::Orbit {
             // Direct aim (stick / D-pad / arrows with up-down): fly the short way round
@@ -1268,7 +1289,7 @@ impl Game {
         if fm < 1.0 && gen_range(0.0, 1.0) > fm {
             return;
         }
-        let base = if self.settings.arcade_shots { 3 + (d as usize / 2).min(7) } else { 6 + (d as usize).min(14) };
+        let base = if self.settings.arcade_shots { 4 + (d as usize / 2).min(8) } else { 7 + (d as usize).min(14) };
         let cap = (base as f32 * fm.max(1.0)) as usize;
         if self.eshots.len() >= cap || !self.player.alive {
             return;
@@ -1276,10 +1297,10 @@ impl Game {
         if self.mode == Mode::Orbit {
             let out = (from - CEN).normalize_or_zero();
             let to_p = (self.player.pos - from).normalize_or_zero();
-            let dir = (out * 0.6 + to_p * 0.4).normalize_or_zero();
-            self.eshots.push(EShot { pos: from, vel: dir * (130.0 + d * 6.0), orbit: true, big });
+            let dir = (out * 0.35 + to_p * 0.65).normalize_or_zero();
+            self.eshots.push(EShot { pos: from, vel: dir * (165.0 + d * 8.0), orbit: true, big });
         } else {
-            let vel = aim(from, self.player.pos, 250.0 + d * 10.0, 0.08);
+            let vel = aim(from, self.player.pos, 275.0 + d * 12.0, 0.06);
             self.eshots.push(EShot { pos: from, vel, orbit: false, big });
         }
         self.sfx.play(&self.sfx.eshoot, 0.22);
@@ -1306,14 +1327,17 @@ impl Game {
         if all_in && self.phase == Phase::Active && self.player.alive {
             self.dive_t -= dt;
             let diving = self.enemies.iter().filter(|e| e.st == St::Dive).count();
-            let cap = 2 + (d / 2.0) as usize;
+            // as the hive thins out the survivors get desperate (Galaxian-style)
+            let left = self.enemies.len();
+            let frantic = if left <= 6 { 0.35 } else if left <= 14 { 0.65 } else { 1.0 };
+            let cap = 3 + (d / 2.0) as usize + if left <= 14 { 2 } else { 0 };
             if self.dive_t <= 0.0 && diving < cap {
-                self.dive_t = (2.8 - d * 0.15).max(0.8) * gen_range(0.7, 1.3);
+                self.dive_t = (2.2 - d * 0.13).max(0.6) * frantic * gen_range(0.7, 1.3);
                 self.launch_dive();
             }
         }
         // formation stragglers fire occasionally in later stages
-        if d >= 3.0 && gen_range(0.0, 1.0) < dt * (0.08 * d).min(0.8) {
+        if gen_range(0.0, 1.0) < dt * (0.12 + 0.08 * d).min(0.9) {
             let cands: Vec<Vec2> = self.enemies.iter().filter(|e| e.st == St::Form).map(|e| e.pos).collect();
             if !cands.is_empty() {
                 let p = cands[gen_range(0, cands.len())];
@@ -1406,7 +1430,7 @@ impl Game {
             // column fire
             self.siege_fire_t -= dt;
             if self.siege_fire_t <= 0.0 && !alive.is_empty() {
-                self.siege_fire_t = (1.15 - d * 0.06).max(0.3) * gen_range(0.6, 1.4) / self.settings.fire_mul();
+                self.siege_fire_t = (0.85 - d * 0.05).max(0.25) * gen_range(0.6, 1.4) / self.settings.fire_mul();
                 let pick = alive[gen_range(0, alive.len())];
                 let col = self.slots[self.enemies[pick].slot].x;
                 let bottom = alive
@@ -1416,7 +1440,7 @@ impl Game {
                     .max_by(|&a, &b| self.slots[self.enemies[a].slot].y.partial_cmp(&self.slots[self.enemies[b].slot].y).unwrap());
                 if let Some(b) = bottom {
                     let from = self.enemies[b].pos + v2(0.0, 14.0);
-                    let cap = if self.settings.arcade_shots { 3 + (d as usize / 3).min(5) } else { 5 + (d as usize).min(10) };
+                    let cap = if self.settings.arcade_shots { 4 + (d as usize / 2).min(6) } else { 6 + (d as usize).min(10) };
                     if self.eshots.len() < cap && self.player.alive {
                         let vel = if self.enemies[b].kind == Kind::Stinger {
                             aim(from, self.player.pos, 260.0 + d * 10.0, 0.05)
@@ -1500,8 +1524,8 @@ impl Game {
         if self.phase == Phase::Active && self.player.alive {
             self.lunge_t -= dt;
             let lunging = self.enemies.iter().filter(|e| e.st == St::Lunge).count();
-            if self.lunge_t <= 0.0 && lunging < 2 + (d / 3.0) as usize {
-                self.lunge_t = (2.4 - d * 0.1).max(0.8) * gen_range(0.7, 1.3);
+            if self.lunge_t <= 0.0 && lunging < 3 + (d / 3.0) as usize {
+                self.lunge_t = (1.8 - d * 0.1).max(0.6) * gen_range(0.7, 1.3);
                 let cands: Vec<usize> = (0..self.enemies.len()).filter(|&i| self.enemies[i].st == St::Ring).collect();
                 if !cands.is_empty() {
                     let i = cands[gen_range(0, cands.len())];
@@ -1514,7 +1538,7 @@ impl Game {
                 }
             }
             // ring stragglers fire outward
-            if settled && gen_range(0.0, 1.0) < dt * (0.5 + d * 0.08) {
+            if settled && gen_range(0.0, 1.0) < dt * (1.1 + d * 0.12) {
                 let c: Vec<Vec2> = self.enemies.iter().filter(|e| e.st == St::Ring).map(|e| e.pos).collect();
                 if !c.is_empty() {
                     let p = c[gen_range(0, c.len())];
@@ -1872,14 +1896,18 @@ impl Game {
         }
         // drops
         let roll = gen_range(0.0, 1.0);
-        let chance = if self.mode == Mode::Orbit { 0.05 } else { 0.035 } * self.settings.drop_mul();
-        if (carrier || roll < chance) && self.mode != Mode::Gauntlet {
+        let chance = if self.mode == Mode::Orbit { 0.02 } else { 0.012 } * self.settings.drop_mul();
+        let random_drop = roll < chance && self.drops_left > 0;
+        if random_drop {
+            self.drops_left -= 1;
+        }
+        if (carrier || random_drop) && self.mode != Mode::Gauntlet {
             let r = gen_range(0, 100);
-            let kind = if r < 30 {
+            let kind = if r < 34 {
                 Pow::Twin
-            } else if r < 52 {
+            } else if r < 54 {
                 Pow::Spread
-            } else if r < 76 {
+            } else if r < 70 {
                 Pow::Shield
             } else if r < 93 || self.stage < 2 || self.warp_pending || !self.settings.warp {
                 Pow::Nova
@@ -1896,6 +1924,7 @@ impl Game {
     }
 
     fn kill_player(&mut self) {
+        self.hits_taken += 1;
         if self.god {
             return;
         }
@@ -1911,10 +1940,7 @@ impl Game {
         }
         p.alive = false;
         p.respawn = 2.4;
-        p.weapon = match p.weapon {
-            Weapon::Spread => Weapon::Twin,
-            _ => Weapon::Single,
-        };
+        p.weapon = Weapon::Single;
         let pos = p.pos;
         self.lives -= 1;
         self.fx.explode(pos, CYAN, 2.4);
@@ -2121,12 +2147,18 @@ impl Game {
         self.fx.ring(pos, k.color(), 120.0, 0.35);
         let label = match k {
             Pow::Twin => {
-                self.player.weapon = if self.player.weapon == Weapon::Spread { Weapon::Spread } else { Weapon::Twin };
+                if self.player.weapon == Weapon::Single {
+                    self.player.weapon = Weapon::Twin;
+                }
+                self.player.weapon_t = 18.0;
                 "TWIN SHOT"
             }
             Pow::Spread => {
-                self.player.weapon = Weapon::Spread;
-                "WIDE SHOT"
+                // WIDE needs TWIN first
+                let w = if self.player.weapon == Weapon::Single { Weapon::Twin } else { Weapon::Spread };
+                self.player.weapon = w;
+                self.player.weapon_t = 18.0;
+                if w == Weapon::Twin { "TWIN SHOT" } else { "WIDE SHOT" }
             }
             Pow::Shield => {
                 self.player.shield = true;
@@ -2513,7 +2545,14 @@ impl Game {
         };
         if let Some((t, c)) = wtag {
             font::text(t, x, H - 28.0, 1.8, c);
-            x += font::width(t, 1.8) + 10.0;
+            let tw = font::width(t, 1.8);
+            let k = (self.player.weapon_t / 18.0).clamp(0.0, 1.0);
+            let blink = k > 0.2 || (self.t * 8.0).sin() > 0.0;
+            draw_rectangle(x, H - 13.0, tw, 3.0, Color::new(0.15, 0.15, 0.25, 1.0));
+            if blink {
+                draw_rectangle(x, H - 13.0, tw * k, 3.0, c);
+            }
+            x += tw + 10.0;
         }
         if self.player.shield {
             font::text("SHLD", x, H - 28.0, 1.8, Color::new(0.4, 0.6, 1.0, 1.0));

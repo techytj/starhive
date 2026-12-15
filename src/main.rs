@@ -108,6 +108,7 @@ async fn main() {
         game.start_game(s);
     }
     game.god = env("STARHIVE_GOD").is_some();
+    game.debug_log = env("STARHIVE_LOG").is_some();
     if env("STARHIVE_OPERATOR").is_some() {
         game.debug_operator();
     }
@@ -160,7 +161,7 @@ async fn main() {
                 input.axis_x = (dx / 30.0).clamp(-1.0, 1.0);
             }
         }
-        if frames % 120 == 0 {
+        if frames % 120 == 0 && game.debug_log {
             if let (Some((hp, max)), true) = (game.debug_boss_hp(), autofire) {
                 println!("boss hp {hp}/{max}");
             }
