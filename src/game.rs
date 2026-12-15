@@ -335,10 +335,10 @@ enum OpPage {
     Books,
 }
 
-const OP_ITEMS: [&str; 22] = [
+const OP_ITEMS: [&str; 23] = [
     "LIVES", "BONUS LIFE", "DIFFICULTY", "ENEMY SPEED", "ENEMY FIRE RATE", "POWER-UP DROPS",
     "HYPERWARP", "CONTINUE", "GAME MODE", "START STAGE", "ATTRACT SOUND", "MUSIC VOLUME",
-    "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "ORBIT CONTROL", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
+    "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "ORBIT CONTROL", "SHOT MODE", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
     "RESET HIGH SCORES", "FACTORY DEFAULTS", "SAVE AND EXIT",
 ];
 const SOUND_NAMES: [&str; 14] = [
@@ -1098,11 +1098,30 @@ impl Game {
         // fire
         p.cd -= dt;
         let can_fire = self.phase != Phase::Warp;
-        if (inp.fire || inp.fire_pressed) && p.cd <= 0.0 && can_fire {
-            p.cd = match p.weapon {
-                Weapon::Single => 0.12,
-                Weapon::Twin => 0.13,
-                Weapon::Spread => 0.16,
+        // ARCADE: a limited number of volleys on screen, tap to fire, slow repeat
+        // when held (like the 80s cabinets). RAPID: modern auto-fire stream.
+        let arcade = self.settings.arcade_shots;
+        let per_volley = match p.weapon {
+            Weapon::Single => 1,
+            Weapon::Twin => 2,
+            Weapon::Spread => 3,
+        };
+        let max_volleys = if self.mode == Mode::Orbit { 3 } else { 2 };
+        let room = !arcade || self.shots.len() < per_volley * max_volleys;
+        let want = if arcade {
+            (inp.fire_pressed && p.cd <= 0.0) || (inp.fire && p.cd <= -0.18)
+        } else {
+            (inp.fire || inp.fire_pressed) && p.cd <= 0.0
+        };
+        if want && room && can_fire {
+            p.cd = if arcade {
+                0.07
+            } else {
+                match p.weapon {
+                    Weapon::Single => 0.12,
+                    Weapon::Twin => 0.13,
+                    Weapon::Spread => 0.16,
+                }
             };
             let (fwd, side) = if self.mode == Mode::Orbit {
                 let f = (CEN - p.pos).normalize();
@@ -1172,7 +1191,8 @@ impl Game {
         if fm < 1.0 && gen_range(0.0, 1.0) > fm {
             return;
         }
-        let cap = ((6 + (d as usize).min(14)) as f32 * fm.max(1.0)) as usize;
+        let base = if self.settings.arcade_shots { 3 + (d as usize / 2).min(7) } else { 6 + (d as usize).min(14) };
+        let cap = (base as f32 * fm.max(1.0)) as usize;
         if self.eshots.len() >= cap || !self.player.alive {
             return;
         }
@@ -1319,7 +1339,7 @@ impl Game {
                     .max_by(|&a, &b| self.slots[self.enemies[a].slot].y.partial_cmp(&self.slots[self.enemies[b].slot].y).unwrap());
                 if let Some(b) = bottom {
                     let from = self.enemies[b].pos + v2(0.0, 14.0);
-                    let cap = 5 + (d as usize).min(10);
+                    let cap = if self.settings.arcade_shots { 3 + (d as usize / 3).min(5) } else { 5 + (d as usize).min(10) };
                     if self.eshots.len() < cap && self.player.alive {
                         let vel = if self.enemies[b].kind == Kind::Stinger {
                             aim(from, self.player.pos, 260.0 + d * 10.0, 0.05)
@@ -2730,8 +2750,9 @@ impl Game {
             13 => onoff(s.crt),
             14 => onoff(s.fullscreen),
             15 => if s.orbit_direct { "DIRECT AIM".into() } else { "ROTATE".into() },
-            16 => format!("< {} >", SOUND_NAMES[self.op_sound]),
-            19 | 20 if self.op_confirm == Some(i) => "PRESS FIRE TO CONFIRM".into(),
+            16 => if s.arcade_shots { "ARCADE".into() } else { "RAPID".into() },
+            17 => format!("< {} >", SOUND_NAMES[self.op_sound]),
+            20 | 21 if self.op_confirm == Some(i) => "PRESS FIRE TO CONFIRM".into(),
             _ => String::new(),
         }
     }
@@ -2759,7 +2780,8 @@ impl Game {
             13 => s.crt = !s.crt,
             14 => s.fullscreen = !s.fullscreen,
             15 => s.orbit_direct = !s.orbit_direct,
-            16 => self.op_sound = cyc(self.op_sound, SOUND_NAMES.len()),
+            16 => s.arcade_shots = !s.arcade_shots,
+            17 => self.op_sound = cyc(self.op_sound, SOUND_NAMES.len()),
             _ => return,
         }
         self.sfx.sfx_gain = self.settings.sfx_vol as f32 / 10.0;
@@ -2825,12 +2847,12 @@ impl Game {
         }
         if inp.fire_pressed || inp.start_pressed {
             match self.op_sel {
-                16 => self.op_play_sound(),
-                17 => self.op_page = OpPage::Input,
-                18 => self.op_page = OpPage::Books,
-                19 | 20 => {
+                17 => self.op_play_sound(),
+                18 => self.op_page = OpPage::Input,
+                19 => self.op_page = OpPage::Books,
+                20 | 21 => {
                     if self.op_confirm == Some(self.op_sel) {
-                        if self.op_sel == 19 {
+                        if self.op_sel == 20 {
                             self.scores = Scores::reset();
                             self.op_note = "HIGH SCORES CLEARED".into();
                         } else {
@@ -2848,7 +2870,7 @@ impl Game {
                         self.op_confirm = Some(self.op_sel);
                     }
                 }
-                21 => self.op_back(),
+                22 => self.op_back(),
                 i => self.op_adjust(i, 1),
             }
         }
@@ -2870,7 +2892,7 @@ impl Game {
             OpPage::Main => {
                 let blink = (self.t * 5.0).sin() > -0.3;
                 for (i, name) in OP_ITEMS.iter().enumerate() {
-                    let y = 98.0 + i as f32 * 28.0;
+                    let y = 96.0 + i as f32 * 27.0;
                     let sel = i == self.op_sel;
                     if sel {
                         draw_rectangle(24.0, y - 5.0, W - 48.0, 24.0, Color::new(0.2, 0.35, 0.9, 0.3));
@@ -2878,7 +2900,7 @@ impl Game {
                             font::text(">", 32.0, y, 2.0, YELLOW);
                         }
                     }
-                    let c = if i >= 16 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
+                    let c = if i >= 17 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
                     font::text(name, 56.0, y, 2.0, c);
                     let v = self.op_value(i);
                     let vc = if self.op_confirm == Some(i) { RED } else if sel { YELLOW } else { GREEN };
