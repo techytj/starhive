@@ -2,6 +2,14 @@
 //! dev symlink (alsa-lib-devel / libasound2-dev). If only the runtime
 //! `libasound.so.2` is installed, point the linker at it via a local symlink.
 fn main() {
+    // Windows: embed the app icon in the .exe
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=packaging/icons/starhive.ico");
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("packaging/icons/starhive.ico");
+        res.compile().expect("embed icon");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }

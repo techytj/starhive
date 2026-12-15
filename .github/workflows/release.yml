@@ -1,0 +1,105 @@
+name: Build packages
+
+# Push a tag like v1.2.3 to build every package and publish them on that
+# tag's GitHub release. "Run workflow" builds them as artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ubuntu:
+    name: Debian/Ubuntu .deb + AppImage
+    runs-on: ubuntu-22.04   # older glibc = runs on more distros
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked
+      - run: packaging/linux/build-deb.sh
+      - run: packaging/linux/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-ubuntu, path: dist/* }
+
+  fedora:
+    name: Fedora .rpm
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf install -y rust cargo gcc rpm-build alsa-lib-devel systemd-devel binutils
+      - uses: actions/checkout@v4
+      - run: packaging/build-rpm.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-fedora, path: dist/*.rpm }
+
+  arch:
+    name: Arch Linux package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel rust alsa-lib systemd-libs libglvnd libx11 libxi
+      - uses: actions/checkout@v4
+      - name: makepkg (as an unprivileged user)
+        run: |
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE/packaging/arch' && makepkg -f --noconfirm"
+          mkdir -p dist && cp packaging/arch/*.pkg.tar.zst dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-arch, path: dist/*.pkg.tar.zst }
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - name: Installer + portable zip
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" packaging\windows\starhive.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item target\release\starhive.exe portable\STARHIVE.exe
+          Compress-Archive -Path portable\STARHIVE.exe -DestinationPath "dist\STARHIVE-$ver-windows-x64-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/* }
+
+  macos:
+    name: macOS universal .dmg
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: packaging/macos/build-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/*.dmg }
+
+  release:
+    name: Publish to the GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ubuntu, fedora, arch, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l out
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --title "STARHIVE ${TAG#v}" --notes-file packaging/RELEASE_NOTES.md
+          fi

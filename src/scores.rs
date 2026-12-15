@@ -1,4 +1,4 @@
-//! Top-five high score table with arcade initials, saved under ~/.local/share/starhive.
+//! Top-five high score table with arcade initials, saved in the per-user data folder (see settings::data_dir).
 
 use std::path::PathBuf;
 
@@ -7,10 +7,7 @@ pub struct Scores {
 }
 
 fn file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("starhive").join("scores.txt"))
+    Some(crate::settings::data_dir()?.join("scores.txt"))
 }
 
 impl Scores {

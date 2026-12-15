@@ -1,0 +1,27 @@
+# Builds STARHIVE from this source tree: cd packaging/arch && makepkg
+pkgname=starhive
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Neon arcade shoot 'em up"
+arch=('x86_64')
+url="https://github.com/techytj/starhive"
+license=('LicenseRef-custom')
+depends=('alsa-lib' 'systemd-libs' 'libglvnd' 'libx11' 'libxi' 'gcc-libs' 'glibc')
+makedepends=('cargo')
+options=('!lto' '!debug')
+
+pkgver() {
+  grep -m1 '^version' "$startdir/../../Cargo.toml" | cut -d'"' -f2
+}
+
+build() {
+  cd "$startdir/../.."
+  cargo build --release --locked
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 target/release/starhive "$pkgdir/usr/bin/starhive"
+  install -Dm644 packaging/starhive.desktop "$pkgdir/usr/share/applications/starhive.desktop"
+  install -Dm644 packaging/icons/starhive.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/starhive.png"
+}

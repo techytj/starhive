@@ -8,16 +8,16 @@ ExclusiveArch:  x86_64
 Requires:       alsa-lib, mesa-libGL, libX11, libXi, systemd-libs
 
 %description
-STARHIVE is an arcade shoot 'em up with swarm, siege, orbit, gauntlet and boss
+STARHIVE is an arcade shoot 'em up with swarm, siege, orbit, comet, gauntlet and boss
 stages, procedurally rendered sprites, synthesised music, full gamepad support
 and a hidden operator setup menu.
 
 %install
 install -Dm755 %{_sourcedir}/starhive %{buildroot}%{_bindir}/starhive
 install -Dm644 %{_sourcedir}/starhive.desktop %{buildroot}%{_datadir}/applications/starhive.desktop
-install -Dm644 %{_sourcedir}/starhive.png %{buildroot}%{_datadir}/icons/hicolor/128x128/apps/starhive.png
+install -Dm644 %{_sourcedir}/starhive.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/starhive.png
 
 %files
 %{_bindir}/starhive
 %{_datadir}/applications/starhive.desktop
-%{_datadir}/icons/hicolor/128x128/apps/starhive.png
+%{_datadir}/icons/hicolor/512x512/apps/starhive.png

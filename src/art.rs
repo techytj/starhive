@@ -1112,3 +1112,8 @@ pub fn wrap(a: f32) -> f32 {
     }
     a
 }
+
+/// High-resolution player ship for the app icon (packaging aid).
+pub fn icon_ship() -> Texture2D {
+    bake(512, 64.0, |p| player(p, 0.6))
+}

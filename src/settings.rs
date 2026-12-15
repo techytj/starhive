@@ -67,11 +67,25 @@ impl Default for Settings {
     }
 }
 
-fn file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_DATA_HOME")
+/// Per-user save folder: %APPDATA%\\STARHIVE on Windows,
+/// ~/Library/Application Support/STARHIVE on macOS, $XDG_DATA_HOME/starhive
+/// (default ~/.local/share/starhive) elsewhere.
+pub fn data_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("STARHIVE"));
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        return home.map(|h| h.join("Library/Application Support/STARHIVE"));
+    }
+    std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("starhive").join("settings.txt"))
+        .or_else(|| home.map(|h| h.join(".local/share")))
+        .map(|b| b.join("starhive"))
+}
+
+fn file() -> Option<PathBuf> {
+    Some(data_dir()?.join("settings.txt"))
 }
 
 impl Settings {

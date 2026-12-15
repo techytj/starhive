@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 //! STARHIVE — a neon arcade shoot 'em up.
 //!
 //! The game renders at a fixed 600x800 portrait "cabinet" resolution into a
@@ -91,7 +92,7 @@ async fn main() {
     next_frame().await;
     if let Ok(path) = std::env::var("STARHIVE_ICON") {
         // packaging aid: export the player ship sprite as the app icon
-        art.player.get_texture_data().export_png(&path);
+        art::icon_ship().get_texture_data().export_png(&path);
         return;
     }
     let rendered = audio.join().expect("audio render");

@@ -2,6 +2,10 @@
 
 A neon arcade shoot 'em up written in Rust. Every sprite, sound and music track is generated in code when the game starts. There are no image or audio files.
 
+## Download
+
+Get the latest build for Windows, macOS, Ubuntu/Debian, Fedora, Arch or any Linux (AppImage) from the [Releases page](https://github.com/techytj/starhive/releases/latest). Install steps for each are listed there.
+
 ## Stages
 
 Six stage types rotate through each run (Swarm, Siege, Orbit, Comet Storm, Swarm, Bonus Gauntlet, Hive Queen):
