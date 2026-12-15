@@ -2,7 +2,7 @@ Name:           starhive
 Version:        %{ver}
 Release:        1%{?dist}
 Summary:        A neon arcade shoot 'em up
-License:        All rights reserved
+License:        MIT
 URL:            https://github.com/techytj/starhive
 ExclusiveArch:  x86_64
 Requires:       alsa-lib, mesa-libGL, libX11, libXi, systemd-libs

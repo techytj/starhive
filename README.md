@@ -67,3 +67,7 @@ sudo dnf install ./dist/starhive-*.rpm
 ```
 
 Building on Linux needs the ALSA, X11 and udev runtime libraries. You don't need the ALSA dev package, because `build.rs` links against the runtime library if the dev package is missing.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

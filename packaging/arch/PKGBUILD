@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Neon arcade shoot 'em up"
 arch=('x86_64')
 url="https://github.com/techytj/starhive"
-license=('LicenseRef-custom')
+license=('MIT')
 depends=('alsa-lib' 'systemd-libs' 'libglvnd' 'libx11' 'libxi' 'gcc-libs' 'glibc')
 makedepends=('cargo')
 options=('!lto' '!debug')
@@ -24,4 +24,5 @@ package() {
   install -Dm755 target/release/starhive "$pkgdir/usr/bin/starhive"
   install -Dm644 packaging/starhive.desktop "$pkgdir/usr/share/applications/starhive.desktop"
   install -Dm644 packaging/icons/starhive.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/starhive.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
