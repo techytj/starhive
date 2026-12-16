@@ -7,7 +7,7 @@ set -euo pipefail
 TAG=${1:?usage: checksums.sh <tag>}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-gh release download "$TAG" --dir "$W" --pattern '*' 2>/dev/null || true
+gh release download "$TAG" ${GH_REPO:+--repo "$GH_REPO"} --dir "$W" --pattern '*' 2>/dev/null || true
 rm -f "$W"/SHA256SUMS*
 (cd "$W" && sha256sum -- * > "SHA256SUMS-${TAG#v}.txt" && cat "SHA256SUMS-${TAG#v}.txt")
-gh release upload "$TAG" "$W/SHA256SUMS-${TAG#v}.txt" --clobber
+gh release upload "$TAG" ${GH_REPO:+--repo "$GH_REPO"} "$W/SHA256SUMS-${TAG#v}.txt" --clobber
