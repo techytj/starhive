@@ -49,9 +49,19 @@ Hold **Back + Start** for 3 seconds, or press **F2** / **F9**. Opening it ends a
 
 - lives, bonus-life thresholds, difficulty, enemy speed, enemy fire rate and power-up drops
 - Hyperwarp, continues, free play or coin mode, start stage and attract-mode sound
-- volumes, CRT effect and fullscreen
+- volumes, CRT effect, fullscreen and the FPS counter (also Ctrl+Shift+F)
 
-It also has a sound test, an input test and bookkeeping counters, and it can reset high scores or restore defaults. Settings and scores are saved in `~/.local/share/starhive/`.
+It also has a sound test, an input test and bookkeeping counters, and it can reset high scores or restore defaults.
+
+**Software Update** checks GitHub for a newer version, but only when you open it. It downloads the file for how you installed the game, checks it against the release's `SHA256SUMS` list, installs it and restarts. Builds from source and Mac apps run from the disk image get a link to the download page instead. Nothing is sent except the request itself. Settings and scores are saved in `~/.local/share/starhive/`.
+
+## Android TV
+
+The NVIDIA Shield build plays with the Shield controller or remote. Hold Back + Start for the operator menu. `packaging/android/build-apk.sh` builds the APK into `dist/` (needs the Android SDK and NDK, a JDK, cargo-ndk and the Android Rust targets). The signing key lives outside the repo in `../starhive-android-signing`.
+
+## Frame rate
+
+`starhive --bench [seconds]` plays the attract mode, two stages and the boss with vsync off and prints frame times per scene. On Android the frame rate goes to the log every 5 seconds (`adb logcat -s GameFps`).
 
 ## Build
 

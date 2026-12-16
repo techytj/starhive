@@ -6,15 +6,19 @@
 //! chromatic fringe, soft scanlines and a vignette, and letterboxes the
 //! result into whatever window size you have.
 
+#[cfg(target_os = "android")]
+mod android;
 mod art;
 mod font;
 mod fx;
 mod game;
 mod input;
 mod path;
+mod perf;
 mod scores;
 mod settings;
 mod sfx;
+mod update;
 
 use game::{Game, H, W};
 use macroquad::prelude::*;
@@ -29,16 +33,43 @@ fn conf() -> Conf {
         window_height: 960,
         high_dpi: true,
         window_resizable: true,
-        sample_count: 4,
+        fullscreen: cfg!(target_os = "android"),
+        // (everything is drawn into the play-field target, so the window needs no MSAA)
+        sample_count: 1,
+        // --bench: no vsync, so frame times show the real headroom
+        platform: miniquad::conf::Platform { swap_interval: perf::bench_secs().map(|_| 0), ..Default::default() },
         ..Default::default()
     }
 }
+
+/// The glow around bright things: the two-ring bloom with a soft threshold, worked
+/// out once per pixel of a quarter-size copy instead of once per screen pixel (the
+/// post pass then reads it back with one smooth lookup).
+const BLOOM_FS: &str = r#"#version 100
+precision mediump float;
+varying lowp vec2 uv;
+uniform sampler2D Texture;
+uniform vec2 texel;
+void main() {
+    vec2 q = uv;
+    vec3 b = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+        float a = float(i) * 0.5236;
+        vec2 o = vec2(cos(a), sin(a));
+        vec3 s1 = texture2D(Texture, q + o * texel * 5.0).rgb;
+        vec3 s2 = texture2D(Texture, q + o * texel * 13.0 + o.yx * texel * 3.0).rgb;
+        vec3 s3 = texture2D(Texture, q + o * texel * 26.0).rgb;
+        b += max(s1 - 0.35, 0.0) * 1.0 + max(s2 - 0.35, 0.0) * 0.7 + max(s3 - 0.45, 0.0) * 0.45;
+    }
+    gl_FragColor = vec4(b / 12.0 * 0.85, 1.0);
+}
+"#;
 
 const POST_FS: &str = r#"#version 100
 precision mediump float;
 varying lowp vec2 uv;
 uniform sampler2D Texture;
-uniform vec2 texel;
+uniform sampler2D Bloom;
 uniform float lines;
 uniform float crt;
 void main() {
@@ -55,17 +86,8 @@ void main() {
     col.g = texture2D(Texture, q).g;
     col.b = texture2D(Texture, q - ca).b;
 
-    // two-ring bloom with soft threshold
-    vec3 b = vec3(0.0);
-    for (int i = 0; i < 12; i++) {
-        float a = float(i) * 0.5236;
-        vec2 o = vec2(cos(a), sin(a));
-        vec3 s1 = texture2D(Texture, q + o * texel * 5.0).rgb;
-        vec3 s2 = texture2D(Texture, q + o * texel * 13.0 + o.yx * texel * 3.0).rgb;
-        vec3 s3 = texture2D(Texture, q + o * texel * 26.0).rgb;
-        b += max(s1 - 0.35, 0.0) * 1.0 + max(s2 - 0.35, 0.0) * 0.7 + max(s3 - 0.45, 0.0) * 0.45;
-    }
-    col += b / 12.0 * 0.85;
+    // bloom, made at quarter size in its own pass (BLOOM_FS)
+    col += texture2D(Bloom, q).rgb;
 
     // gentle filmic curve
     col = col / (1.0 + col * 0.12) * 1.08;
@@ -78,8 +100,24 @@ void main() {
 }
 "#;
 
-#[macroquad::main(conf)]
-async fn main() {
+/// Android: miniquad's activity calls this when the app starts.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "C" fn quad_main() {
+    main();
+}
+
+fn main() {
+    // --update [check|install]: the updater without a window (testing)
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--update") {
+        let install = args.get(i + 1).is_some_and(|a| a == "install");
+        std::process::exit(update::headless(install));
+    }
+    macroquad::Window::from_config(conf(), run());
+}
+
+async fn run() {
     // splash while assets bake
     clear_background(BLACK);
     font::center("FORGING SPRITES...", screen_width() / 2.0, screen_height() / 2.0, 3.0, Color::new(0.3, 0.9, 1.0, 1.0));
@@ -113,6 +151,9 @@ async fn main() {
     if env("STARHIVE_OPERATOR").is_some() {
         game.debug_operator();
     }
+    if let Some(w) = env("STARHIVE_UPDATE_PREVIEW") {
+        game.debug_update(&w);
+    }
     if env("STARHIVE_SHIELD").is_some() {
         game.debug_shield();
     }
@@ -125,7 +166,16 @@ async fn main() {
         let (p, f) = s.split_once(',')?;
         Some((p.to_string(), f.parse().ok()?))
     });
-    let autofire = env("STARHIVE_AUTOFIRE").is_some();
+    let mut bench = perf::bench_secs().map(perf::Bench::new);
+    if let Some(b) = bench.as_mut() {
+        b.scene("attract");
+    }
+    if bench.is_some() {
+        game.god = true;
+    }
+    let autofire = env("STARHIVE_AUTOFIRE").is_some() || bench.is_some();
+    let mut meter = perf::FpsMeter::new();
+    let mut bench_stage = 0usize;
 
     let rt = render_target((W * SS) as u32, (H * SS) as u32);
     rt.texture.set_filter(FilterMode::Linear);
@@ -133,19 +183,47 @@ async fn main() {
         ShaderSource::Glsl { vertex: art::SPRITE_VS, fragment: POST_FS },
         MaterialParams {
             uniforms: vec![
-                UniformDesc::new("texel", UniformType::Float2),
                 UniformDesc::new("lines", UniformType::Float1),
                 UniformDesc::new("crt", UniformType::Float1),
             ],
+            textures: vec!["Bloom".to_string()],
             ..Default::default()
         },
     )
     .expect("post shader");
+    let bloom_rt = render_target((W * SS / 4.0) as u32, (H * SS / 4.0) as u32);
+    bloom_rt.texture.set_filter(FilterMode::Linear);
+    let bloom = load_material(
+        ShaderSource::Glsl { vertex: art::SPRITE_VS, fragment: BLOOM_FS },
+        MaterialParams { uniforms: vec![UniformDesc::new("texel", UniformType::Float2)], ..Default::default() },
+    )
+    .expect("bloom shader");
 
     let mut acc = 0.0f32;
     let mut frames = 0u32;
     let mut fullscreen = false;
     loop {
+        if let Some(b) = bench.as_mut() {
+            b.begin();
+            // a quarter of the run each: attract, a swarm stage, a later stage, the boss
+            let part = (((b.elapsed() / b.secs) * 4.0) as usize).min(3);
+            if part != bench_stage {
+                bench_stage = part;
+                let (name, st) = [("attract", 0), ("stage 1", 1), ("stage 4", 4), ("boss 7", 7)][part.min(3)];
+                b.scene(name);
+                if st > 0 {
+                    game.start_game(st);
+                }
+            }
+        }
+        meter.tick(get_frame_time());
+        if frames % 300 == 299 {
+            perf::log(&meter.label());
+        }
+        if perf::toggle_pressed() {
+            game.settings.show_fps = !game.settings.show_fps;
+            game.settings.save();
+        }
         if is_key_pressed(KeyCode::F11) {
             game.settings.fullscreen = !game.settings.fullscreen;
             game.settings.save();
@@ -154,12 +232,15 @@ async fn main() {
             fullscreen = game.settings.fullscreen;
             set_fullscreen(fullscreen);
         }
-        if is_key_pressed(KeyCode::Escape) && game.escape() {
+        game.poll_updater();
+        if game.quit {
+            break;
+        }
+        input.poll();
+        if (is_key_pressed(KeyCode::Escape) || input.back_pressed) && game.escape() {
             game.settings.save();
             break;
         }
-
-        input.poll();
         if autofire {
             input.fire = true;
             input.axis_x = (get_time() as f32 * 0.9).sin();
@@ -191,6 +272,17 @@ async fn main() {
         set_camera(&cam);
         game.draw();
 
+        // ── bloom at quarter size ──
+        let mut bcam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, 1.0, 1.0));
+        bcam.zoom.y = -bcam.zoom.y;
+        bcam.render_target = Some(bloom_rt.clone());
+        set_camera(&bcam);
+        gl_use_material(&bloom);
+        bloom.set_uniform("texel", vec2(1.0 / (W * SS), 1.0 / (H * SS)));
+        draw_texture_ex(&rt.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(1.0, 1.0)), ..Default::default() });
+        gl_use_default_material();
+        set_default_camera();
+
         // ── composite to the window ──
         set_default_camera();
         let (sw, sh) = (screen_width(), screen_height());
@@ -201,7 +293,7 @@ async fn main() {
         draw_side_panels(dx, sh, game.art.glow.clone());
 
         gl_use_material(&post);
-        post.set_uniform("texel", vec2(1.0 / (W * SS), 1.0 / (H * SS)));
+        post.set_texture("Bloom", bloom_rt.texture.clone());
         post.set_uniform("lines", dh / 3.0);
         post.set_uniform("crt", if game.crt() { 1.0f32 } else { 0.0f32 });
         draw_texture_ex(&rt.texture, dx, dy, WHITE, DrawTextureParams { dest_size: Some(vec2(dw, dh)), ..Default::default() });
@@ -209,7 +301,18 @@ async fn main() {
         // cabinet bezel line
         draw_rectangle_lines(dx - 2.0, dy - 2.0, dw + 4.0, dh + 4.0, 2.0, Color::new(0.35, 0.2, 0.5, 0.8));
 
+        if game.settings.show_fps {
+            let t = meter.label().replace('·', "-");
+            let s = 2.0;
+            draw_rectangle(8.0, 8.0, font::width(&t, s) + 16.0, 7.0 * s + 12.0, Color::new(0.02, 0.03, 0.08, 0.8));
+            font::text(&t, 16.0, 14.0, s, Color::new(0.6, 0.95, 1.0, 1.0));
+        }
         frames += 1;
+        if let Some(b) = bench.as_mut() {
+            if b.end() {
+                break;
+            }
+        }
         if let Some((what, at)) = &give {
             if frames == *at {
                 game.debug_give(what);
@@ -223,6 +326,9 @@ async fn main() {
         }
         next_frame().await;
     }
+    // Android: close the activity too, back to the TV's home screen
+    #[cfg(target_os = "android")]
+    android::finish_app();
 }
 
 /// Wide windows get a dark cabinet surround with a soft glow, instead of flat bars.

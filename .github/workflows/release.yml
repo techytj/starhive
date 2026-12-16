@@ -103,3 +103,5 @@ jobs:
           else
             gh release create "$TAG" out/* --title "STARHIVE ${TAG#v}" --notes-file packaging/RELEASE_NOTES.md
           fi
+          # the checksum list the in-game updater checks every download against
+          packaging/checksums.sh "$TAG"

@@ -22,6 +22,7 @@ pub struct Settings {
     pub fullscreen: bool,
     pub orbit_direct: bool,
     pub arcade_shots: bool,
+    pub show_fps: bool,
     // bookkeeping
     pub games: u32,
     pub play_secs: f64,
@@ -59,6 +60,7 @@ impl Default for Settings {
             fullscreen: false,
             orbit_direct: true,
             arcade_shots: true,
+            show_fps: false,
             games: 0,
             play_secs: 0.0,
             coins: 0,
@@ -71,6 +73,8 @@ impl Default for Settings {
 /// ~/Library/Application Support/STARHIVE on macOS, $XDG_DATA_HOME/starhive
 /// (default ~/.local/share/starhive) elsewhere.
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    return crate::android::files_dir();
     if cfg!(windows) {
         return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("STARHIVE"));
     }
@@ -115,6 +119,7 @@ impl Settings {
                 "fullscreen" => s.fullscreen = b,
                 "orbit_direct" => s.orbit_direct = b,
                 "arcade_shots" => s.arcade_shots = b,
+                "show_fps" => s.show_fps = b,
                 "games" => s.games = v.parse().unwrap_or(0),
                 "play_secs" => s.play_secs = v.parse().unwrap_or(0.0),
                 "coins" => s.coins = v.parse().unwrap_or(0),
@@ -132,10 +137,10 @@ impl Settings {
         }
         let b = |x: bool| if x { 1 } else { 0 };
         let body = format!(
-            "lives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
+            "lives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\nshow_fps={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
             self.lives, self.bonus, self.difficulty, self.enemy_speed, self.enemy_fire, self.drops,
             b(self.warp), b(self.continues), b(self.coin_mode), self.start_stage, b(self.demo_sound),
-            self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen), b(self.orbit_direct), b(self.arcade_shots),
+            self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen), b(self.orbit_direct), b(self.arcade_shots), b(self.show_fps),
             self.games, self.play_secs, self.coins, self.continues_used
         );
         let _ = std::fs::write(f, body);

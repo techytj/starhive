@@ -39,6 +39,8 @@ pub struct Input {
     pub aim: Vec2,
     pub last_input: String,
     pub held: Vec<String>,
+    /// the TV remote's Back key (Android): works like Esc
+    pub back_pressed: bool,
     stick_dir: (i8, i8),
     select_down: bool,
     select_combo: bool,
@@ -199,6 +201,37 @@ impl Input {
             self.stick_dir = (hx, hy);
             self.stick = (sx, sy);
         }
+        // Android TV: the Shield controller and remote come through the activity
+        #[cfg(target_os = "android")]
+        {
+            let (p, h, _, back) = crate::android::take(0.2);
+            self.back_pressed |= back;
+            self.fire_pressed |= p.a || p.x || p.rb || p.rt;
+            self.nova_pressed |= p.b || p.y || p.lt;
+            self.coin_pressed |= p.lb;
+            if p.start && !h.service {
+                self.start_pressed = true;
+            }
+            if p.back && !h.service {
+                self.mute_pressed = true;
+            }
+            service |= h.service;
+            fire |= h.fire;
+            let sx = if h.dx != 0 { h.dx as f32 } else { h.lx };
+            let sy = if h.dy != 0 { h.dy as f32 } else { h.ly };
+            if sx.abs() > 0.15 {
+                x += (sx.abs() - 0.15) / 0.85 * sx.signum();
+            }
+            let hx = if sx > STICK_ON { 1 } else if sx < -STICK_ON { -1 } else if sx.abs() < STICK_OFF { 0 } else { self.stick_dir.0 };
+            let hy = if sy > STICK_ON { 1 } else if sy < -STICK_ON { -1 } else if sy.abs() < STICK_OFF { 0 } else { self.stick_dir.1 };
+            self.right_pressed |= hx == 1 && self.stick_dir.0 != 1;
+            self.left_pressed |= hx == -1 && self.stick_dir.0 != -1;
+            self.up_pressed |= hy == 1 && self.stick_dir.1 != 1;
+            self.down_pressed |= hy == -1 && self.stick_dir.1 != -1;
+            self.stick_dir = (hx, hy);
+            self.stick = (sx, sy);
+            self.pad_name = Some("SHIELD CONTROLLER".into());
+        }
         self.service_hold = service;
         self.axis_x = x.clamp(-1.0, 1.0);
         // aim vector for the orbit stage
@@ -250,6 +283,7 @@ impl Input {
     /// Edge-triggered buttons are consumed by the first simulation step of a frame.
     pub fn clear_pressed(&mut self) {
         self.coin_pressed = false;
+        self.back_pressed = false;
         self.service_pressed = false;
         self.fire_pressed = false;
         self.nova_pressed = false;

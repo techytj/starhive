@@ -432,13 +432,14 @@ enum OpPage {
     Main,
     Input,
     Books,
+    Update,
 }
 
-const OP_ITEMS: [&str; 23] = [
+const OP_ITEMS: [&str; 25] = [
     "LIVES", "BONUS LIFE", "DIFFICULTY", "ENEMY SPEED", "ENEMY FIRE RATE", "POWER-UP DROPS",
     "HYPERWARP", "CONTINUE", "GAME MODE", "START STAGE", "ATTRACT SOUND", "MUSIC VOLUME",
     "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "ORBIT CONTROL", "SHOT MODE", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
-    "RESET HIGH SCORES", "FACTORY DEFAULTS", "SAVE AND EXIT",
+    "RESET HIGH SCORES", "FACTORY DEFAULTS", "FPS COUNTER", "SOFTWARE UPDATE", "SAVE AND EXIT",
 ];
 const SOUND_NAMES: [&str; 14] = [
     "SHOT", "ENEMY SHOT", "EXPLOSION", "BIG EXPLOSION", "PLAYER DOWN", "DIVE", "POWER-UP",
@@ -524,6 +525,10 @@ pub struct Game {
     op_sound: usize,
     op_confirm: Option<usize>,
     op_note: String,
+    /// checks GitHub for a newer version, only when the operator asks (Software Update)
+    pub updater: crate::update::Updater,
+    /// set when an installed update needs the game to close and start again
+    pub quit: bool,
     service_t: f32,
     continue_t: f32,
     pub input_view: (f32, f32, bool, String, Vec<String>, Option<String>),
@@ -682,6 +687,8 @@ impl Game {
             op_sound: 0,
             op_confirm: None,
             op_note: String::new(),
+            updater: crate::update::Updater::new(),
+            quit: false,
             service_t: 0.0,
             continue_t: 0.0,
             input_view: (0.0, 0.0, false, String::new(), vec![], None),
@@ -3178,6 +3185,21 @@ impl Game {
         self.collect(k, pos);
     }
 
+    /// Screenshots: Operator Setup's update page showing `what`.
+    pub fn debug_update(&mut self, what: &str) {
+        use crate::update::Phase;
+        self.enter_operator();
+        self.op_page = OpPage::Update;
+        let v = "0.4.0".to_string();
+        self.updater.preview(match what {
+            "found" => Phase::Found { version: v, notes: vec!["Faster frames everywhere".into(), "Software update in Operator Setup".into(), "Android TV version".into()], size: Some(9_400_000) },
+            "downloading" => Phase::Downloading { version: v, got: 5_200_000, total: 9_400_000 },
+            "failed" => Phase::Failed { msg: "Couldn't reach GitHub. Check your internet connection and try again.".into() },
+            "latest" => Phase::Latest,
+            _ => Phase::Checking,
+        });
+    }
+
     pub fn debug_shield(&mut self) {
         self.player.shield = true;
     }
@@ -3207,6 +3229,10 @@ impl Game {
     }
 
     fn op_back(&mut self) {
+        if self.op_page == OpPage::Update {
+            self.updater.cancel();
+            self.updater.dismiss();
+        }
         if self.op_page != OpPage::Main {
             self.op_page = OpPage::Main;
             return;
@@ -3240,6 +3266,11 @@ impl Game {
             16 => if s.arcade_shots { "ARCADE".into() } else { "RAPID".into() },
             17 => format!("< {} >", SOUND_NAMES[self.op_sound]),
             20 | 21 if self.op_confirm == Some(i) => "PRESS FIRE TO CONFIRM".into(),
+            22 => onoff(s.show_fps),
+            23 => match &self.updater.newer {
+                Some(v) => format!("V{v} READY"),
+                None => format!("V{}", crate::update::CURRENT),
+            },
             _ => String::new(),
         }
     }
@@ -3268,6 +3299,7 @@ impl Game {
             14 => s.fullscreen = !s.fullscreen,
             15 => s.orbit_direct = !s.orbit_direct,
             16 => s.arcade_shots = !s.arcade_shots,
+            22 => s.show_fps = !s.show_fps,
             17 => self.op_sound = cyc(self.op_sound, SOUND_NAMES.len()),
             _ => return,
         }
@@ -3299,6 +3331,10 @@ impl Game {
     fn update_operator(&mut self, inp: &Input) {
         self.sfx.music(None, 0.0, 1.0 / 120.0);
         match self.op_page {
+            OpPage::Update => {
+                self.update_page_input(inp);
+                return;
+            }
             OpPage::Input => {
                 if inp.start_pressed && inp.last_input.contains("Start") || inp.service_pressed {
                     self.op_page = OpPage::Main;
@@ -3357,7 +3393,14 @@ impl Game {
                         self.op_confirm = Some(self.op_sel);
                     }
                 }
-                22 => self.op_back(),
+                23 => {
+                    self.op_page = OpPage::Update;
+                    // opening the page checks straight away (unless something is already running)
+                    if !self.updater.busy() {
+                        self.updater.check();
+                    }
+                }
+                24 => self.op_back(),
                 i => self.op_adjust(i, 1),
             }
         }
@@ -3379,15 +3422,15 @@ impl Game {
             OpPage::Main => {
                 let blink = (self.t * 5.0).sin() > -0.3;
                 for (i, name) in OP_ITEMS.iter().enumerate() {
-                    let y = 96.0 + i as f32 * 27.0;
+                    let y = 96.0 + i as f32 * 24.6;
                     let sel = i == self.op_sel;
                     if sel {
-                        draw_rectangle(24.0, y - 5.0, W - 48.0, 24.0, Color::new(0.2, 0.35, 0.9, 0.3));
+                        draw_rectangle(24.0, y - 4.0, W - 48.0, 22.0, Color::new(0.2, 0.35, 0.9, 0.3));
                         if blink {
                             font::text(">", 32.0, y, 2.0, YELLOW);
                         }
                     }
-                    let c = if i >= 17 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
+                    let c = if i >= 17 && i != 22 { CYAN } else if sel { WHITE } else { Color::new(0.8, 0.84, 0.95, 1.0) };
                     font::text(name, 56.0, y, 2.0, c);
                     let v = self.op_value(i);
                     let vc = if self.op_confirm == Some(i) { RED } else if sel { YELLOW } else { GREEN };
@@ -3432,6 +3475,7 @@ impl Game {
                 font::center(&last.to_uppercase(), 300.0, 594.0, 2.0, YELLOW);
                 font::center("PRESS START (OR F2) TO RETURN", 300.0, 740.0, 1.8, dim);
             }
+            OpPage::Update => self.draw_update_page(dim),
             OpPage::Books => {
                 font::center("BOOKKEEPING", 300.0, 110.0, 3.0, CYAN);
                 let s = &self.settings;
@@ -3453,6 +3497,168 @@ impl Game {
                 }
                 font::center("PRESS FIRE TO RETURN", 300.0, 740.0, 1.8, dim);
             }
+        }
+    }
+}
+
+// ───────────────────────── software update (operator setup) ─────────────────────────
+
+/// Words wrapped to lines of at most `n` characters.
+fn wrap_words(t: &str, n: usize) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    for w in t.split_whitespace() {
+        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > n {
+            out.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(w);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn mb(b: u64) -> String {
+    format!("{:.1} MB", b as f64 / 1_048_576.0)
+}
+
+impl Game {
+    /// Once a frame, from the main loop: an installed update closes the game.
+    pub fn poll_updater(&mut self) {
+        if self.updater.poll() == crate::update::Phase::Restarting {
+            self.settings.save();
+            self.quit = true;
+        }
+    }
+
+    fn update_page_input(&mut self, inp: &Input) {
+        use crate::update::Phase;
+        let go = inp.fire_pressed || inp.start_pressed;
+        match self.updater.phase() {
+            Phase::Found { size, .. } => {
+                if go {
+                    if self.updater.kind.can_install() && size.is_some() {
+                        self.updater.install();
+                    } else {
+                        crate::update::open_page(&crate::update::release_page());
+                    }
+                    self.sfx.play(&self.sfx.blip, 0.6);
+                } else if inp.nova_pressed {
+                    self.op_back();
+                }
+            }
+            Phase::Downloading { .. } => {
+                if inp.nova_pressed {
+                    self.updater.cancel();
+                }
+            }
+            Phase::Installing { .. } | Phase::Restarting => {}
+            Phase::Failed { .. } => {
+                if inp.fire_pressed {
+                    self.updater.check();
+                } else if inp.start_pressed {
+                    crate::update::open_page(&crate::update::release_page());
+                } else if inp.nova_pressed {
+                    self.op_back();
+                }
+            }
+            Phase::Latest | Phase::Idle | Phase::Checking => {
+                if go || inp.nova_pressed {
+                    self.op_back();
+                }
+            }
+        }
+    }
+
+    fn draw_update_page(&self, dim: Color) {
+        use crate::update::Phase;
+        font::center("SOFTWARE UPDATE", 300.0, 110.0, 3.0, CYAN);
+        font::center(&format!("INSTALLED VERSION {}", crate::update::CURRENT), 300.0, 156.0, 2.0, WHITE);
+        let mut y = 186.0;
+        for l in wrap_words(&self.updater.kind.how().to_uppercase(), 44) {
+            font::center(&l, 300.0, y, 1.6, dim);
+            y += 18.0;
+        }
+        let blink = (self.t * 4.0).sin() > -0.2;
+        let mut keys: Vec<(&str, Color)> = vec![];
+        let body = 280.0;
+        match self.updater.phase() {
+            Phase::Idle | Phase::Checking => {
+                if blink {
+                    font::center("CHECKING GITHUB...", 300.0, body + 60.0, 2.6, YELLOW);
+                }
+                keys.push(("B / ESC  BACK", dim));
+            }
+            Phase::Latest => {
+                font::center("YOU HAVE THE NEWEST VERSION", 300.0, body + 60.0, 2.4, GREEN);
+                keys.push(("FIRE OR B  BACK", dim));
+            }
+            Phase::Found { version, notes, size } => {
+                font::center(&format!("VERSION {version} IS READY"), 300.0, body, 3.0, YELLOW);
+                let mut ny = body + 56.0;
+                font::center("WHAT'S NEW", 300.0, ny, 1.8, dim);
+                ny += 30.0;
+                for n in notes.iter().take(4) {
+                    for (k, l) in wrap_words(&n.to_uppercase(), 40).into_iter().take(2).enumerate() {
+                        font::text(if k == 0 { "*" } else { " " }, 60.0, ny, 1.8, CYAN);
+                        font::text(&l, 84.0, ny, 1.8, WHITE);
+                        ny += 22.0;
+                    }
+                    ny += 8.0;
+                }
+                let can = self.updater.kind.can_install() && size.is_some();
+                if let (true, Some(sz)) = (can, size) {
+                    font::center(&format!("DOWNLOAD {}", mb(sz)), 300.0, 600.0, 1.8, dim);
+                    keys.push(("FIRE  UPDATE NOW", GREEN));
+                } else {
+                    keys.push(("FIRE  OPEN DOWNLOAD PAGE", GREEN));
+                }
+                keys.push(("B / ESC  LATER", dim));
+            }
+            Phase::Downloading { version, got, total } => {
+                font::center(&format!("DOWNLOADING VERSION {version}"), 300.0, body + 30.0, 2.2, YELLOW);
+                let f = if total > 0 { got as f32 / total as f32 } else { 0.0 };
+                let (bx, by, bw, bh) = (80.0, body + 80.0, W - 160.0, 22.0);
+                draw_rectangle_lines(bx - 3.0, by - 3.0, bw + 6.0, bh + 6.0, 2.0, dim);
+                let segs = 30;
+                for k in 0..((f * segs as f32) as i32) {
+                    let t = k as f32 / (segs - 1) as f32;
+                    draw_rectangle(bx + k as f32 * bw / segs as f32, by, bw / segs as f32 - 2.0, bh, Color::new(0.2 + 0.6 * t, 1.0 - 0.4 * t, 0.9, 1.0));
+                }
+                let txt = if total > 0 { format!("{:.0}%   {} OF {}", f * 100.0, mb(got), mb(total)) } else { mb(got) };
+                font::center(&txt, 300.0, by + 46.0, 2.0, WHITE);
+                keys.push(("B / ESC  CANCEL", dim));
+            }
+            Phase::Installing { version, note } => {
+                font::center(&format!("INSTALLING VERSION {version}"), 300.0, body + 30.0, 2.2, YELLOW);
+                if blink {
+                    font::center(&note.to_uppercase().replace('…', "..."), 300.0, body + 80.0, 2.0, WHITE);
+                }
+            }
+            Phase::Restarting => {
+                font::center("RESTARTING...", 300.0, body + 60.0, 3.0, GREEN);
+            }
+            Phase::Failed { msg } => {
+                font::center("UPDATE FAILED", 300.0, body, 3.0, RED);
+                let mut ny = body + 50.0;
+                for l in wrap_words(&msg.to_uppercase(), 40) {
+                    font::center(&l, 300.0, ny, 1.8, WHITE);
+                    ny += 22.0;
+                }
+                keys.push(("FIRE  TRY AGAIN", GREEN));
+                if !cfg!(target_os = "android") {
+                    keys.push(("START  DOWNLOAD PAGE", dim));
+                }
+                keys.push(("B / ESC  BACK", dim));
+            }
+        }
+        draw_rectangle(30.0, 670.0, W - 60.0, 2.0, Color::new(0.3, 0.5, 1.0, 0.6));
+        for (k, (t, c)) in keys.iter().enumerate() {
+            font::center(t, 300.0, 690.0 + k as f32 * 24.0, 1.9, *c);
         }
     }
 }
