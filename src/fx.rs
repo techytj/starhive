@@ -30,6 +30,15 @@ pub struct Particle {
     drag: f32,
 }
 
+/// A brief light thrown by an explosion onto the 3D models.
+pub struct Light {
+    pub pos: Vec2,
+    pub color: Color,
+    pub size: f32,
+    pub life: f32,
+    pub max: f32,
+}
+
 pub struct Popup {
     pos: Vec2,
     text: String,
@@ -41,6 +50,9 @@ pub struct Popup {
 pub struct Fx {
     parts: Vec<Particle>,
     pops: Vec<Popup>,
+    pub lights: Vec<Light>,
+    /// blasts for the grid: where and how hard
+    pub punches: Vec<(Vec2, f32)>,
     pub shake: f32,
     pub flash: f32,
 }
@@ -54,6 +66,8 @@ impl Fx {
     pub fn clear(&mut self) {
         self.parts.clear();
         self.pops.clear();
+        self.lights.clear();
+        self.punches.clear();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -87,6 +101,8 @@ impl Fx {
 
     pub fn explode(&mut self, pos: Vec2, tint: Color, scale: f32) {
         let s = scale;
+        self.lights.push(Light { pos, color: Color::new(tint.r * 0.4 + 0.6, tint.g * 0.4 + 0.4, tint.b * 0.4 + 0.25, 1.0), size: s, life: 0.5, max: 0.5 });
+        self.punches.push((pos, s));
         self.add(PKind::Flare, pos, Vec2::ZERO, 0.22, 70.0 * s, 160.0 * s, WHITE, 0.0);
         self.add(PKind::Ring, pos, Vec2::ZERO, 0.45, 20.0 * s, 260.0 * s, tint, 0.0);
         for _ in 0..(10.0 * s) as usize + 4 {
@@ -146,6 +162,10 @@ impl Fx {
             p.rot += p.spin * dt;
         }
         self.parts.retain(|p| p.life > 0.0);
+        for l in &mut self.lights {
+            l.life -= dt;
+        }
+        self.lights.retain(|l| l.life > 0.0);
         for p in &mut self.pops {
             p.life -= dt;
             p.pos.y -= 30.0 * dt;

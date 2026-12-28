@@ -1,108 +1,185 @@
-//! A 5x7 arcade bitmap font, drawn as pixel blocks (the bloom pass makes it glow).
+//! The game's own typeface: chamfered strokes on a 4x6 grid, baked into two
+//! smooth atlases (one for small text, one for headlines). The same strokes
+//! are the outline of the 3D title logo.
 
 use macroquad::prelude::*;
+use std::cell::RefCell;
 
-fn glyph(c: char) -> [u8; 7] {
-    match c {
-        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
-        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
-        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
-        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
-        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
-        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
-        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
-        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
-        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
-        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-        'D' => [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C],
-        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
-        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
-        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
-        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
-        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
-        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
-        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
-        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
-        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
-        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
-        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
-        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
-        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
-        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
-        'x' => [0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11],
-        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
-        ',' => [0x00, 0x00, 0x00, 0x00, 0x0C, 0x04, 0x08],
-        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
-        '?' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
-        '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
-        ':' => [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00],
-        '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
-        '\'' => [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
-        '=' => [0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00],
-        '+' => [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
-        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
-        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
-        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
-        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
-        '[' => [0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E],
-        ']' => [0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E],
-        '_' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F],
-        '*' => [0x00, 0x15, 0x0E, 0x1F, 0x0E, 0x15, 0x00],
-        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
-        c if c.is_ascii_lowercase() => glyph(c.to_ascii_uppercase()),
-        _ => [0; 7],
+/// Strokes as "xy" point pairs, one polyline per word.
+fn strokes(c: char) -> &'static str {
+    match c.to_ascii_uppercase() {
+        'A' => "060110304146 0343",
+        'B' => "00063645443303 3342413000",
+        'C' => "4130100105163645",
+        'D' => "00063645413000",
+        'E' => "40000646 0333",
+        'F' => "400006 0333",
+        'G' => "41301001051636454323",
+        'H' => "0006 4046 0343",
+        'I' => "2026",
+        'J' => "404536160504",
+        'K' => "0006 400346",
+        'L' => "000646",
+        'M' => "0600234046",
+        'N' => "06004640",
+        'O' => "100105163645413010",
+        'P' => "06003041423303",
+        'Q' => "100105163645413010 2446",
+        'R' => "06003041423303 2346",
+        'S' => "413010010213334445361605",
+        'T' => "0040 2026",
+        'U' => "000516364540",
+        'V' => "0003264340",
+        'W' => "0006234640",
+        'X' => "0046 4006",
+        'Y' => "002340 2326",
+        'Z' => "00400646",
+        '0' => "100105163645413010 1531",
+        '1' => "112026 1636",
+        '2' => "0110304142050646",
+        '3' => "0110304142334445361605 1333",
+        '4' => "36300444",
+        '5' => "400002324345361605",
+        '6' => "413010010516364544331304",
+        '7' => "0040412426",
+        '8' => "100102133342413010 130405163645443313",
+        '9' => "4313020110304145361605",
+        '.' => "2626",
+        ',' => "2516",
+        ':' => "2222 2525",
+        '-' => "0343",
+        '+' => "0343 2125",
+        '/' => "0640",
+        '!' => "2024 2626",
+        '?' => "01103041422324 2626",
+        '%' => "0640 0111 3545",
+        '(' => "30212536",
+        ')' => "10212516",
+        '[' => "30101636",
+        ']' => "10303616",
+        '<' => "400346",
+        '>' => "004306",
+        '\'' => "2021",
+        '"' => "1011 3031",
+        '=' => "0242 0444",
+        '_' => "0646",
+        '*' => "1135 3115 0343",
+        '&' => "460211202231130405162644",
+        '#' => "1016 3036 0242 0444",
+        '|' => "2026",
+        '·' => "2323",
+        _ => "",
     }
 }
 
-pub fn width(text: &str, s: f32) -> f32 {
-    let n = text.chars().count() as f32;
-    if n == 0.0 {
-        0.0
-    } else {
-        n * 6.0 * s - s
+const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+/!?%()[]<>'\"=_*&#|·";
+
+/// Distance in grid units from `p` to the centre line of a glyph.
+pub fn dist(c: char, p: Vec2) -> f32 {
+    let mut best = 99.0f32;
+    for s in strokes(c).split(' ') {
+        let b = s.as_bytes();
+        if b.len() < 4 {
+            continue;
+        }
+        let pt = |i: usize| vec2((b[i * 2] - b'0') as f32, (b[i * 2 + 1] - b'0') as f32);
+        for i in 0..b.len() / 2 - 1 {
+            let (a, q) = (pt(i), pt(i + 1));
+            let ab = q - a;
+            let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+            best = best.min(p.distance(a + ab * t));
+        }
     }
+    best
 }
 
-/// Draw text with its top-left at (x, y); `s` is the size of one font pixel.
-/// A darker drop layer underneath gives the blocks depth.
-pub fn text(t: &str, x: f32, y: f32, s: f32, c: Color) {
-    let block = (s * 0.88).max(1.0);
-    let shadow = Color::new(0.0, 0.0, 0.0, c.a * 0.55);
-    for pass in 0..2 {
-        let (dx, col) = if pass == 0 { (s * 0.35, shadow) } else { (0.0, c) };
-        for (i, ch) in t.chars().enumerate() {
-            let g = glyph(ch);
-            let ox = x + i as f32 * 6.0 * s + dx;
-            for (row, bits) in g.iter().enumerate() {
-                for colm in 0..5 {
-                    if bits & (0x10 >> colm) != 0 {
-                        let yy = y + row as f32 * s + dx;
-                        // vertical sheen: top rows brighter, bottom rows slightly deeper
-                        let k = if pass == 1 { 1.08 - row as f32 * 0.035 } else { 1.0 };
-                        let cc = Color::new(col.r * k, col.g * k, col.b * k, col.a);
-                        draw_rectangle(ox + colm as f32 * s, yy, block, block, cc);
-                    }
+const COLS: usize = 8;
+const CW: f32 = 6.0; // cell size in grid units (one unit of margin all round)
+const CH: f32 = 8.0;
+
+struct Atlas {
+    small: Texture2D,
+    big: Texture2D,
+}
+
+thread_local! {
+    static ATLAS: RefCell<Option<Atlas>> = const { RefCell::new(None) };
+}
+
+fn bake(px: usize, r: f32) -> Texture2D {
+    let n = CHARS.chars().count();
+    let (cw, ch) = (CW as usize * px, CH as usize * px);
+    let (w, h) = (cw * COLS, ch * n.div_ceil(COLS));
+    let mut img = Image::gen_image_color(w as u16, h as u16, Color::new(1.0, 1.0, 1.0, 0.0));
+    for (i, c) in CHARS.chars().enumerate() {
+        let (ox, oy) = ((i % COLS) * cw, (i / COLS) * ch);
+        for y in 0..ch {
+            for x in 0..cw {
+                let p = vec2((x as f32 + 0.5) / px as f32 - 1.0, (y as f32 + 0.5) / px as f32 - 1.0);
+                let a = ((r - dist(c, p)) * px as f32 + 0.5).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    img.set_pixel((ox + x) as u32, (oy + y) as u32, Color::new(1.0, 1.0, 1.0, a));
                 }
             }
         }
     }
+    let t = Texture2D::from_image(&img);
+    t.set_filter(FilterMode::Linear);
+    t
 }
 
-pub fn center(t: &str, cx: f32, y: f32, s: f32, c: Color) {
-    text(t, cx - width(t, s) / 2.0, y, s, c);
+/// Call once the window exists; text drawn before that is skipped.
+pub fn init() {
+    let a = Atlas { small: bake(7, 0.42), big: bake(18, 0.46) };
+    ATLAS.with(|s| *s.borrow_mut() = Some(a));
 }
 
-pub fn right(t: &str, rx: f32, y: f32, s: f32, c: Color) {
-    text(t, rx - width(t, s), y, s, c);
+fn narrow(c: char) -> bool {
+    matches!(c, 'I' | 'i' | '!' | '.' | ',' | ':' | '\'' | '(' | ')' | '[' | ']' | '|' | '·')
+}
+
+pub fn advance(c: char) -> f32 {
+    if narrow(c) {
+        3.6
+    } else if c == ' ' {
+        4.4
+    } else {
+        6.0
+    }
+}
+
+pub fn width(s: &str, scale: f32) -> f32 {
+    (s.chars().map(advance).sum::<f32>() - 1.0).max(0.0) * scale
+}
+
+pub fn text(s: &str, x: f32, y: f32, scale: f32, color: Color) {
+    ATLAS.with(|at| {
+        let at = at.borrow();
+        let Some(at) = at.as_ref() else { return };
+        let (tex, px) = if scale <= 2.7 { (&at.small, 7.0) } else { (&at.big, 18.0) };
+        let mut cx = x;
+        for c in s.chars() {
+            let up = c.to_ascii_uppercase();
+            if let Some(i) = CHARS.chars().position(|k| k == up) {
+                let src = Rect::new((i % COLS) as f32 * CW * px, (i / COLS) as f32 * CH * px, CW * px, CH * px);
+                let off = if narrow(c) { 2.2 } else { 1.0 };
+                draw_texture_ex(
+                    tex,
+                    cx - off * scale,
+                    y - 0.5 * scale,
+                    color,
+                    DrawTextureParams { source: Some(src), dest_size: Some(vec2(CW * scale, CH * scale)), ..Default::default() },
+                );
+            }
+            cx += advance(c) * scale;
+        }
+    });
+}
+
+pub fn center(s: &str, x: f32, y: f32, scale: f32, color: Color) {
+    text(s, x - width(s, scale) / 2.0, y, scale, color);
+}
+
+pub fn right(s: &str, x: f32, y: f32, scale: f32, color: Color) {
+    text(s, x - width(s, scale), y, scale, color);
 }

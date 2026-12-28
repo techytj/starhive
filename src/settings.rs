@@ -31,7 +31,7 @@ pub struct Settings {
 }
 
 pub const BONUS: [(&str, u32, u32); 4] = [
-    ("20K / EVERY 60K", 20000, 60000),
+    ("20K / EVERY 70K", 20000, 70000),
     ("30K / EVERY 80K", 30000, 80000),
     ("50K / EVERY 100K", 50000, 100000),
     ("NONE", 0, 0),
@@ -44,7 +44,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             lives: 3,
-            bonus: 1,
+            bonus: 0,
             difficulty: 1,
             enemy_speed: 1,
             enemy_fire: 1,
@@ -56,7 +56,7 @@ impl Default for Settings {
             demo_sound: true,
             music_vol: 7,
             sfx_vol: 8,
-            crt: true,
+            crt: false,
             fullscreen: false,
             orbit_direct: true,
             arcade_shots: true,
@@ -96,6 +96,7 @@ impl Settings {
     pub fn load() -> Settings {
         let mut s = Settings::default();
         let Some(text) = file().and_then(|f| std::fs::read_to_string(f).ok()) else { return s };
+        let mut fresh = false;
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim());
@@ -119,6 +120,7 @@ impl Settings {
                 "fullscreen" => s.fullscreen = b,
                 "orbit_direct" => s.orbit_direct = b,
                 "arcade_shots" => s.arcade_shots = b,
+                "v" => fresh = v == "2",
                 "show_fps" => s.show_fps = b,
                 "games" => s.games = v.parse().unwrap_or(0),
                 "play_secs" => s.play_secs = v.parse().unwrap_or(0.0),
@@ -126,6 +128,11 @@ impl Settings {
                 "continues_used" => s.continues_used = v.parse().unwrap_or(0),
                 _ => {}
             }
+        }
+        if !fresh {
+            // saved before 0.5: move to the new look and the arcade rules once
+            let d = Settings::default();
+            (s.crt, s.bonus, s.arcade_shots) = (d.crt, d.bonus, d.arcade_shots);
         }
         s
     }
@@ -137,7 +144,7 @@ impl Settings {
         }
         let b = |x: bool| if x { 1 } else { 0 };
         let body = format!(
-            "lives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\nshow_fps={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
+            "v=2\nlives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\nshow_fps={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
             self.lives, self.bonus, self.difficulty, self.enemy_speed, self.enemy_fire, self.drops,
             b(self.warp), b(self.continues), b(self.coin_mode), self.start_stage, b(self.demo_sound),
             self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen), b(self.orbit_direct), b(self.arcade_shots), b(self.show_fps),

@@ -37,6 +37,11 @@ pub struct Input {
     pub stick: (f32, f32),
     /// Aim vector in screen space (y down): pad stick/D-pad, or arrow keys when up/down is held.
     pub aim: Vec2,
+    /// free flight: movement and aim, y down, up to length 1
+    pub move2: Vec2,
+    pub aim2: Vec2,
+    pub mouse_down: bool,
+    stick2: Vec2,
     pub last_input: String,
     pub held: Vec<String>,
     /// the TV remote's Back key (Android): works like Esc
@@ -123,6 +128,7 @@ impl Input {
                 }
             }
             self.pad_name = None;
+            self.stick2 = Vec2::ZERO;
             let (mut sx, mut sy) = (0.0f32, 0.0f32);
             for (_, pad) in g.gamepads() {
                 if !pad.is_connected() {
@@ -130,6 +136,10 @@ impl Input {
                 }
                 if self.pad_name.is_none() {
                     self.pad_name = Some(pad.name().to_string());
+                }
+                let r = vec2(pad.value(Axis::RightStickX), -pad.value(Axis::RightStickY));
+                if r.length() > self.stick2.length() {
+                    self.stick2 = r;
                 }
                 let ax = pad.value(Axis::LeftStickX);
                 let ay = pad.value(Axis::LeftStickY);
@@ -230,6 +240,7 @@ impl Input {
             self.down_pressed |= hy == -1 && self.stick_dir.1 != -1;
             self.stick_dir = (hx, hy);
             self.stick = (sx, sy);
+            self.stick2 = vec2(h.rx, -h.ry);
             self.pad_name = Some("SHIELD CONTROLLER".into());
         }
         self.service_hold = service;
@@ -247,6 +258,16 @@ impl Input {
             Vec2::ZERO
         };
         self.fire = fire;
+
+        // free flight: WASD or the left stick moves; the right stick, arrows or
+        // mouse aim. Holding fire hands the aiming over, so arrows can move too.
+        let keys = |l, r, u, d| vec2(k(&[r]) as i32 as f32 - k(&[l]) as i32 as f32, k(&[d]) as i32 as f32 - k(&[u]) as i32 as f32);
+        let wasd = keys(KeyCode::A, KeyCode::D, KeyCode::W, KeyCode::S);
+        let arrows = keys(KeyCode::Left, KeyCode::Right, KeyCode::Up, KeyCode::Down);
+        let hands_free = fire && wasd == Vec2::ZERO;
+        self.move2 = if pad.length() > 0.18 { pad } else if hands_free { arrows } else { wasd }.clamp_length_max(1.0);
+        self.aim2 = if self.stick2.length() > 0.35 { self.stick2.normalize() } else if hands_free { Vec2::ZERO } else { arrows.normalize_or_zero() };
+        self.mouse_down = is_mouse_button_down(MouseButton::Left);
 
         let now = get_time();
         self.rumbles.retain(|(_, until)| *until > now);

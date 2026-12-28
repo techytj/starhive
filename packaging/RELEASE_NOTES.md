@@ -1,9 +1,11 @@
-## What's new in 0.4.0
+## What's new in 0.5.0
 
-- **Software Update in Operator Setup.** Checks GitHub only when you ask, downloads the right file, verifies its checksum and restarts as the new version.
-- **Faster frames.** The glow is now worked out at quarter size: about 50% more frames per second on slow or software graphics; identical look.
-- **Android TV version.** Plays on the NVIDIA Shield with its controller or remote, holding 60 FPS.
-- **FPS counter.** Operator Setup > FPS Counter, or Ctrl+Shift+F.
+- **Real 3D graphics.** Every ship, alien and boss is now a lit 3D model over a living grid that ripples with shots and explosions. Four sectors, each with its own sky and planet.
+- **Breach stages.** The grid tears open and the game turns into free-flying, aim-anywhere survival.
+- **OVERDRIVE.** An endless Breach with its own high-score table.
+- **Two new bosses**, the Leviathan and the Citadel. All three bosses change the rules at half health.
+- **Closer to the arcade originals.** Limited shots, fixed scores, ships that can be captured and rescued, and tougher stages.
+- **New loading screen, intro and title.** Wide windows show the score at the sides.
 
 ## Downloads
 

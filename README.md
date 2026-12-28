@@ -8,14 +8,19 @@ Get the latest build for Windows, macOS, Ubuntu/Debian, Fedora, Arch or any Linu
 
 ## Stages
 
-Six stage types rotate through each run (Swarm, Siege, Orbit, Comet Storm, Swarm, Bonus Gauntlet, Hive Queen):
+Seven stages make a sector, and each sector ends with a boss:
 
-- **Swarm**: aliens fly in on curved paths, settle into a breathing formation, then peel off to dive at you. Armoured wardens bring escorts.
-- **Siege**: a marching block that speeds up as it thins out, armoured bastions that break apart shot by shot, a saucer raider, and splitter invaders (magenta glow) that break into two divers when hit.
+- **Swarm**: aliens fly in on curved paths, settle into formation, then peel off to dive at you. Only arrivals and divers shoot. Now and then a Warden stops overhead and tries to steal your ship with its beam; shoot it while it dives and you get the ship back as a second gun.
+- **Siege**: a marching block that speeds up as it thins out, with bastions that break apart shot by shot. One shot in the air at a time.
 - **Orbit**: you circle a planet while aliens spiral out of the centre and lunge at you.
-- **Comet Storm**: comets fall toward your colony world and split into smaller pieces when shot. Every one that gets past damages the colony; if the COLONY bar empties you lose a life. Raiders fly in with the storm.
-- **Bonus Gauntlet**: nothing fires back. Shoot as many fly-throughs as you can. Hit all 40 for a 10,000 bonus.
-- **Hive Queen**: a boss with rotating armour plates, turret pods and bullet patterns.
+- **Comet Storm**: comets fall toward your colony world and split when shot. Every one that gets past damages the colony.
+- **Breach**: the grid tears open. The walls slide back, you fly anywhere and aim anywhere, and hunters pour in from the edges. Grab the shards they drop to raise your multiplier, and last until the breach seals.
+- **Bonus Gauntlet**: nothing fires back. Hit all 40 for a 10,000 bonus.
+- **Boss**: the Hive Queen, the Leviathan or the Citadel. At half health each one tears the grid and the fight goes free-flight.
+
+**OVERDRIVE**, on the title screen, is an endless Breach with its own high-score table.
+
+In free flight (Breach, OVERDRIVE and boss finales): move with the left stick or WASD, aim with the right stick, arrow keys or mouse. Or just hold fire and the ship picks its own targets, a little slower.
 
 Your ship can move left, right, and up and down within the lower part of the screen.
 
@@ -26,7 +31,7 @@ Power-ups are scarce and temporary:
 - **F**: TIME FREEZE stops every enemy and bullet for 4 seconds.
 - **S**: SHIELD, **N**: NOVA smart bomb, **H**: HYPERWARP (skip two stages).
 
-Carriers and saucers always drop one. There's also a kill-chain multiplier (up to x8).
+Carriers and saucers always drop one. Scores are fixed values, as on the old machines, except in free flight, where shards raise a multiplier. Operator Setup > Rules > RAPID brings back rapid fire and the kill-chain multiplier.
 
 ## Controls
 
