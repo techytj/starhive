@@ -6,7 +6,7 @@ pkgdesc="Neon arcade shoot 'em up"
 arch=('x86_64')
 url="https://github.com/techytj/starhive"
 license=('MIT')
-depends=('alsa-lib' 'systemd-libs' 'libglvnd' 'libx11' 'libxi' 'gcc-libs' 'glibc')
+depends=('alsa-lib' 'systemd-libs' 'libglvnd' 'libx11' 'libxi' 'libgcc' 'glibc')
 makedepends=('cargo')
 options=('!lto' '!debug')
 
