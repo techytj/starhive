@@ -29,6 +29,26 @@ impl View {
 const MID: Vec2 = Vec2::new(W / 2.0, H / 2.0);
 const DIM: Color = Color::new(0.62, 0.68, 0.84, 1.0);
 
+/// A panel that is clear along `o`..`o + side` and reaches full shade most of
+/// the way along `out`.
+fn shade_from(o: Vec2, out: Vec2, side: Vec2, c: Color) {
+    let mut vertices = vec![];
+    let mut indices = vec![];
+    for i in 0..=12u16 {
+        let k = i as f32 / 12.0;
+        let q = (k / 0.8).min(1.0);
+        let col = with_a(c, c.a * q * q * (3.0 - 2.0 * q));
+        for p in [o + out * k, o + out * k + side] {
+            vertices.push(Vertex::new(p.x, p.y, 0.0, 0.0, 0.0, col));
+        }
+        if i > 0 {
+            let n = i * 2;
+            indices.extend([n - 2, n - 1, n, n - 1, n + 1, n]);
+        }
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
 fn ease(k: f32) -> f32 {
     let k = k.clamp(0.0, 1.0);
     1.0 - (1.0 - k).powi(3)
@@ -580,8 +600,9 @@ impl Game {
         let (l, rr) = (300.0 - self.arena, 300.0 + self.arena);
         let shade = Color::new(0.012, 0.014, 0.035, 0.52);
         if l > r.x {
-            draw_rectangle(r.x, r.y, l - r.x, r.h, shade);
-            draw_rectangle(rr, r.y, r.x + r.w - rr, r.h, shade);
+            // eased in from the wall, so a planet behind it isn't cut in two
+            shade_from(vec2(l, r.y), vec2(r.x - l, 0.0), vec2(0.0, r.h), shade);
+            shade_from(vec2(rr, r.y), vec2(r.x + r.w - rr, 0.0), vec2(0.0, r.h), shade);
             self.additive(|| {
                 let c = |a: f32| Color::new(air.x, air.y, air.z, a);
                 for x in [l, rr] {
@@ -592,8 +613,8 @@ impl Game {
         }
         if r.y < 0.0 {
             // tall window: quiet bands above and below
-            draw_rectangle(r.x, r.y, r.w, -r.y, shade);
-            draw_rectangle(r.x, H, r.w, r.y + r.h - H, shade);
+            shade_from(vec2(r.x, 0.0), vec2(0.0, r.y), vec2(r.w, 0.0), shade);
+            shade_from(vec2(r.x, H), vec2(0.0, r.y + r.h - H), vec2(r.w, 0.0), shade);
         }
     }
 
@@ -840,25 +861,28 @@ impl Game {
         }
     }
 
+    /// One line of a menu, with the lit bar behind the chosen one.
+    pub(super) fn menu_item(&self, name: &str, x: f32, yy: f32, on: bool, up: f32) {
+        let w = 330.0;
+        if on {
+            let p = 0.75 + 0.25 * (self.t * 4.0).sin();
+            draw_rectangle(x - w / 2.0, yy - 11.0, w, 40.0, Color::new(0.10, 0.22, 0.42, 0.60 * up));
+            self.additive(|| {
+                let c = Color::new(0.35, 0.80, 1.0, p * up);
+                spr_wh(&self.art.spark, vec2(x, yy - 11.0), vec2(2.4, w * 1.05), PI / 2.0, c);
+                spr_wh(&self.art.spark, vec2(x, yy + 29.0), vec2(2.4, w * 1.05), PI / 2.0, c);
+                spr_wh(&self.art.glow, vec2(x, yy + 9.0), vec2(w * 1.2, 74.0), 0.0, with_a(c, 0.22 * up));
+            });
+        }
+        let c = if on { Color::new(1.0, 1.0, 1.0, up) } else { Color::new(0.66, 0.74, 0.90, 0.85 * up) };
+        font::center(name, x, yy, if on { 2.8 } else { 2.5 }, c);
+    }
+
     fn draw_menu(&self, v: &View, x: f32, y: f32, up: f32) {
         let wide = v.rect.w > 900.0;
         let step = if wide { 50.0 } else { 58.0 };
         for (i, name) in super::MENU.iter().enumerate() {
-            let on = i == self.title_sel;
-            let yy = y + i as f32 * step + (1.0 - up) * 40.0;
-            let w = 330.0;
-            if on {
-                let p = 0.75 + 0.25 * (self.t * 4.0).sin();
-                draw_rectangle(x - w / 2.0, yy - 11.0, w, 40.0, Color::new(0.10, 0.22, 0.42, 0.60 * up));
-                self.additive(|| {
-                    let c = Color::new(0.35, 0.80, 1.0, p * up);
-                    spr_wh(&self.art.spark, vec2(x, yy - 11.0), vec2(2.4, w * 1.05), PI / 2.0, c);
-                    spr_wh(&self.art.spark, vec2(x, yy + 29.0), vec2(2.4, w * 1.05), PI / 2.0, c);
-                    spr_wh(&self.art.glow, vec2(x, yy + 9.0), vec2(w * 1.2, 74.0), 0.0, with_a(c, 0.22 * up));
-                });
-            }
-            let c = if on { Color::new(1.0, 1.0, 1.0, up) } else { Color::new(0.66, 0.74, 0.90, 0.85 * up) };
-            font::center(name, x, yy, if on { 2.8 } else { 2.5 }, c);
+            self.menu_item(name, x, y + i as f32 * step + (1.0 - up) * 40.0, i == self.title_sel, up);
         }
         let hint = if self.settings.coin_mode && self.credits == 0 { "INSERT COIN" } else { super::MENU_HINT[self.title_sel] };
         font::center(hint, x, y + super::MENU.len() as f32 * step + 14.0, 1.6, with_a(DIM, up));

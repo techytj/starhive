@@ -495,6 +495,7 @@ pub struct Game {
     scene_t: f32,
     t: f32,
     pub paused: bool,
+    pause_sel: usize,
     score: u32,
     lives: i32,
     stage: u32,
@@ -662,6 +663,7 @@ impl Game {
             scene_t: 0.0,
             t: 0.0,
             paused: false,
+            pause_sel: 0,
             score: 0,
             lives: 3,
             stage: 1,
@@ -778,16 +780,16 @@ impl Game {
         self.settings.crt
     }
 
-    /// Esc key: back out of menus, pause, or (from attract / paused) quit. Returns true to quit.
+    /// Esc key: back out of menus, pause, leave a paused game for the title, or
+    /// (on the title itself) quit. Returns true to quit.
     pub fn escape(&mut self) -> bool {
         match self.scene {
             Scene::Operator => {
                 self.op_back();
                 false
             }
-            Scene::Play if self.paused => true,
-            Scene::Play => {
-                self.paused = true;
+            Scene::Play if !self.paused => {
+                self.pause();
                 false
             }
             Scene::Attract if self.title_page == 0 => true,
@@ -796,9 +798,60 @@ impl Game {
                 false
             }
             _ => {
-                self.scene = Scene::Attract;
-                self.scene_t = 0.0;
+                self.quit_to_title();
                 false
+            }
+        }
+    }
+
+    fn pause(&mut self) {
+        self.paused = true;
+        self.pause_sel = 0;
+    }
+
+    /// Abandon the game in progress and settle everything it left running.
+    fn drop_game(&mut self) {
+        self.sfx.stop(&self.sfx.ufo);
+        self.fx.clear();
+        self.fx.shake = 0.0;
+        self.fx.flash = 0.0;
+        self.hitstop = 0.0;
+        self.enemies.clear();
+        self.eshots.clear();
+        self.shots.clear();
+        self.caps.clear();
+        self.gems.clear();
+        self.boss = None;
+        self.nova_wave = None;
+        self.free = false;
+        self.overdrive = false;
+        self.mode = Mode::Swarm;
+        self.paused = false;
+    }
+
+    fn quit_to_title(&mut self) {
+        self.drop_game();
+        self.settings.save();
+        self.scene = Scene::Attract;
+        self.scene_t = 0.0;
+        self.title_page = 0;
+        self.idle_t = 0.0;
+        self.sfx.play(&self.sfx.blip, 0.5);
+    }
+
+    /// Pause menu: resume, or give up and go back to the title.
+    fn update_pause(&mut self, inp: &Input) {
+        if inp.up_pressed || inp.down_pressed {
+            self.pause_sel = 1 - self.pause_sel;
+            self.sfx.play(&self.sfx.blip, 0.45);
+        }
+        if inp.pause_pressed || inp.nova_pressed {
+            self.paused = false;
+        } else if inp.start_pressed || inp.fire_pressed {
+            if self.pause_sel == 0 {
+                self.paused = false;
+            } else {
+                self.quit_to_title();
             }
         }
     }
@@ -1137,11 +1190,13 @@ impl Game {
         if self.scene == Scene::Play || self.scene == Scene::Continue {
             self.settings.play_secs += dt as f64;
         }
-        if self.scene == Scene::Play && (inp.pause_pressed || inp.start_pressed) {
-            self.paused = !self.paused;
-        }
         if self.paused {
+            self.update_pause(inp);
             self.sfx.music(Some(if matches!(self.mode, Mode::Boss | Mode::Breach) { Track::Boss } else { Track::Play }), 0.2, dt);
+            return;
+        }
+        if self.scene == Scene::Play && (inp.pause_pressed || inp.start_pressed) {
+            self.pause();
             return;
         }
         if self.hitstop > 0.0 {
@@ -2359,7 +2414,22 @@ impl Game {
         }
         self.chain += 1;
         self.chain_t = 1.25;
-        self.nova = (self.nova + if self.free { 0.009 } else { 0.03 } * (1.0 + self.chain as f32 * 0.08)).min(1.0);
+        // A blast never pays for the next one, and free flight charges at a flat
+        // rate: its kill chain hardly ever breaks.
+        if !self.enemies[i].nova_hit {
+            let gain = if self.overdrive {
+                1.0 / 400.0
+            } else if self.free {
+                1.0 / 200.0
+            } else {
+                0.03 * (1.0 + self.chain as f32 * 0.08)
+            };
+            let was = self.nova;
+            self.nova = (was + gain).min(1.0);
+            if self.debug_log && was < 1.0 && self.nova >= 1.0 {
+                println!("NOVA full, stage {} at {:.0}s", self.stage, self.stage_t);
+            }
+        }
         let tint = match kind {
             Kind::Drone if carrier => YELLOW,
             Kind::Drone => MAGENTA,
@@ -2916,10 +2986,11 @@ impl Game {
                 Phase::Active => {}
             }
             if self.paused {
-                draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.55));
-                font::center("PAUSED", 300.0, 370.0, 5.0, WHITE);
-                font::center("P / START TO RESUME", 300.0, 420.0, 2.0, CYAN);
-                font::center("ESC TO QUIT", 300.0, 450.0, 1.6, Color::new(0.6, 0.6, 0.8, 1.0));
+                draw_rectangle(-W * 4.0, -H * 4.0, W * 9.0, H * 9.0, Color::new(0.0, 0.0, 0.05, 0.55));
+                font::center("PAUSED", 300.0, 300.0, 5.0, WHITE);
+                for (i, name) in ["RESUME", "QUIT TO MENU"].iter().enumerate() {
+                    self.menu_item(name, 300.0, 390.0 + i as f32 * 56.0, i == self.pause_sel, 1.0);
+                }
             }
         }
         if self.scene == Scene::GameOver {
@@ -2927,7 +2998,7 @@ impl Game {
         }
         self.draw_hold();
         if self.scene == Scene::Continue {
-            draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.45));
+            draw_rectangle(-W * 4.0, -H * 4.0, W * 9.0, H * 9.0, Color::new(0.0, 0.0, 0.05, 0.45));
             font::center("CONTINUE?", 300.0, 300.0, 5.0, CYAN);
             let n = self.continue_t.ceil().max(0.0) as i32;
             font::center(&format!("{n}"), 300.0, 360.0, 10.0, if blink { YELLOW } else { ORANGE });
@@ -2935,7 +3006,7 @@ impl Game {
             font::center(msg, 300.0, 460.0, 2.6, WHITE);
         }
         if self.scene == Scene::Initials {
-            draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.6));
+            draw_rectangle(-W * 4.0, -H * 4.0, W * 9.0, H * 9.0, Color::new(0.0, 0.0, 0.05, 0.6));
             font::center("NEW HIGH SCORE!", 300.0, 250.0, 4.0, YELLOW);
             font::center(&format!("{}", self.score), 300.0, 300.0, 3.5, WHITE);
             font::center("ENTER YOUR INITIALS", 300.0, 360.0, 2.4, CYAN);
@@ -2954,7 +3025,7 @@ impl Game {
     fn draw_hold(&self) {
         if self.service_t > 0.0 && self.scene != Scene::Operator {
             let k = (self.service_t / 3.0).min(1.0);
-            draw_rectangle(0.0, 0.0, W, H, Color::new(0.0, 0.0, 0.05, 0.5));
+            draw_rectangle(-W * 4.0, -H * 4.0, W * 9.0, H * 9.0, Color::new(0.0, 0.0, 0.05, 0.5));
             font::center("OPERATOR SETUP", 300.0, 350.0, 3.0, YELLOW);
             draw_rectangle(170.0, 395.0, 260.0, 12.0, Color::new(0.15, 0.15, 0.25, 1.0));
             draw_rectangle(170.0, 395.0, 260.0 * k, 12.0, CYAN);
@@ -2975,6 +3046,10 @@ impl Game {
                 self.title_page = if name == "scores" { 1 } else { 2 };
             }
             "overdrive" => self.start_overdrive(),
+            "paused" => {
+                self.start_overdrive();
+                self.pause();
+            }
             _ => {}
         }
     }
@@ -3038,25 +3113,12 @@ impl Game {
     }
 
     fn enter_operator(&mut self) {
-        self.sfx.stop(&self.sfx.ufo);
-        // abandon any game in progress and settle all effects
-        self.fx.clear();
-        self.fx.shake = 0.0;
-        self.fx.flash = 0.0;
-        self.hitstop = 0.0;
-        self.enemies.clear();
-        self.eshots.clear();
-        self.shots.clear();
-        self.caps.clear();
-        self.boss = None;
-        self.nova_wave = None;
-        self.mode = Mode::Swarm;
+        self.drop_game();
         self.scene = Scene::Operator;
         self.op_page = OpPage::Main;
         self.op_sel = 0;
         self.op_confirm = None;
         self.op_note.clear();
-        self.paused = false;
         self.service_t = -10.0; // must release the buttons before it can re-trigger
         self.sfx.play(&self.sfx.blip, 0.6);
     }

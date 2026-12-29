@@ -44,7 +44,8 @@ Carriers and saucers always drop one. Scores are fixed values, as on the old mac
 | Insert coin (coin mode) | 5 / C | LB |
 | Music on/off | M | Back |
 | Fullscreen | F11 | - |
-| Quit | Esc (from pause or title) | - |
+| Pause menu | Up / Down, Enter (Esc quits to the title) | D-pad / stick, A |
+| Close the game | Esc on the title, or QUIT | QUIT on the title |
 
 Controllers rumble on hits and explosions when the pad supports it.
 
