@@ -459,6 +459,8 @@ enum OpPage {
 
 const INTRO_T: f32 = 9.4;
 const MENU: [&str; 5] = ["START GAME", "OVERDRIVE", "HIGH SCORES", "HOW TO PLAY", "QUIT"];
+/// How many of them this machine offers: a TV app is left with Back or Home, not QUIT.
+const MENU_LEN: usize = if cfg!(target_os = "android") { MENU.len() - 1 } else { MENU.len() };
 const MENU_HINT: [&str; 5] = [
     "THE CAMPAIGN: ARCADE STAGES, BREACHES AND BOSSES",
     "ENDLESS TWIN-STICK BREACH. HOW LONG CAN YOU LAST?",
@@ -1353,7 +1355,7 @@ impl Game {
             }
             return;
         }
-        let n = if cfg!(target_os = "android") { MENU.len() - 1 } else { MENU.len() };
+        let n = MENU_LEN;
         let was = self.title_sel;
         if inp.down_pressed {
             self.title_sel = (self.title_sel + 1) % n;
@@ -3052,6 +3054,11 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    /// How busy the screen is, for the performance log.
+    pub fn crowd(&self) -> String {
+        format!("{} enemies, {} particles", self.enemies.len(), self.fx.count())
     }
 
     pub fn debug_operator(&mut self) {

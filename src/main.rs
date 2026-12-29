@@ -162,6 +162,8 @@ fn main() {
 async fn run() {
     font::init();
     // everything is made at start-up; the loading screen follows the real progress
+    #[cfg(target_os = "android")]
+    android::test_switches();
     let audio = sfx::render_all();
     let mut forge = art::Forge::start();
     let load_mat = load_material(
@@ -241,6 +243,7 @@ async fn run() {
     }
     let autofire = env("STARHIVE_AUTOFIRE").is_some() || bench.is_some();
     let mut meter = perf::FpsMeter::new();
+    let mut split = perf::Split::default();
     let mut bench_stage = 0usize;
 
     let mut target: Option<(u32, u32, RenderTarget, RenderTarget)> = None;
@@ -284,7 +287,7 @@ async fn run() {
         }
         meter.tick(get_frame_time());
         if frames % 300 == 299 {
-            perf::log(&meter.label());
+            perf::log(&format!("{}  ·  {}  ·  {}", meter.label(), split.take(), game.crowd()));
         }
         if perf::toggle_pressed() {
             game.settings.show_fps = !game.settings.show_fps;
@@ -326,11 +329,13 @@ async fn run() {
         }
         game.pad_name = input.pad_name.clone();
         acc += get_frame_time().min(0.1) * speed;
+        let t0 = std::time::Instant::now();
         while acc >= STEP {
             game.update(STEP, &input);
             input.clear_pressed();
             acc -= STEP;
         }
+        let sim = t0.elapsed().as_secs_f32();
         for (strong, weak, ms) in game.rumble.drain(..) {
             input.rumble(strong, weak, ms);
         }
@@ -389,6 +394,7 @@ async fn run() {
             font::text(&t, 16.0, 14.0, s, Color::new(0.6, 0.95, 1.0, 1.0));
         }
         frames += 1;
+        split.add(sim, t0.elapsed().as_secs_f32() - sim);
         if let Some(b) = bench.as_mut() {
             if b.end() {
                 break;

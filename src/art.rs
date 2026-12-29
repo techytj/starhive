@@ -1552,7 +1552,42 @@ pub fn spr(t: &Texture2D, pos: Vec2, size: f32, rot: f32, c: Color) {
     spr_wh(t, pos, vec2(size, size), rot, c);
 }
 
+type Queued = (Texture2D, Vec2, Vec2, f32, Color);
+thread_local! {
+    /// Sprites waiting to be drawn, while [`batch`] is running.
+    static QUEUE: std::cell::RefCell<Option<Vec<Queued>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` and draw its sprites grouped by texture, so a crowd costs a handful of draw
+/// calls and not hundreds. Only for additive light, where the order makes no difference.
+pub fn batch(f: impl FnOnce()) {
+    QUEUE.with(|q| *q.borrow_mut() = Some(Vec::with_capacity(512)));
+    f();
+    let mut list = QUEUE.with(|q| q.borrow_mut().take()).unwrap_or_default();
+    let mut seen = vec![];
+    for s in &list {
+        let id = s.0.raw_miniquad_id();
+        if !seen.contains(&id) {
+            seen.push(id);
+        }
+    }
+    list.sort_by_key(|s| seen.iter().position(|id| *id == s.0.raw_miniquad_id()));
+    for (t, pos, size, rot, c) in &list {
+        spr_wh(t, *pos, *size, *rot, *c);
+    }
+}
+
 pub fn spr_wh(t: &Texture2D, pos: Vec2, size: Vec2, rot: f32, c: Color) {
+    let queued = QUEUE.with(|q| match q.borrow_mut().as_mut() {
+        Some(list) => {
+            list.push((t.clone(), pos, size, rot, c));
+            true
+        }
+        None => false,
+    });
+    if queued {
+        return;
+    }
     draw_texture_ex(
         t,
         pos.x - size.x / 2.0,

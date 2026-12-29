@@ -6,6 +6,7 @@
 - **Two new bosses**, the Leviathan and the Citadel. All three bosses change the rules at half health.
 - **Closer to the arcade originals.** Limited shots, fixed scores, ships that can be captured and rescued, and tougher stages.
 - **New loading screen, intro and title.** Wide windows show the score at the sides.
+- **Pause menu.** Resume, or quit to the title screen.
 
 ## Downloads
 

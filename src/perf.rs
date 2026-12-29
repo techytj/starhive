@@ -7,6 +7,29 @@
 
 use std::time::Instant;
 
+#[derive(Default)]
+pub struct Split {
+    sim: f32,
+    draw: f32,
+    n: u32,
+}
+
+impl Split {
+    pub fn add(&mut self, sim: f32, draw: f32) {
+        self.sim += sim;
+        self.draw += draw;
+        self.n += 1;
+    }
+
+    /// Average milliseconds a frame spent in the game's own code, then start again.
+    pub fn take(&mut self) -> String {
+        let n = self.n.max(1) as f32 / 1000.0;
+        let s = format!("sim {:.1} ms  draw {:.1} ms", self.sim / n, self.draw / n);
+        *self = Split::default();
+        s
+    }
+}
+
 pub struct FpsMeter {
     acc: f32,
     frames: u32,

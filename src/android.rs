@@ -276,3 +276,21 @@ pub fn finish_app() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     std::process::exit(0);
 }
+
+/// Test aid: a TV app gets no environment, so the STARHIVE_* test switches are read
+/// from debug.starhive.* properties, which only `adb shell setprop` can set.
+pub fn test_switches() {
+    extern "C" {
+        fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
+    }
+    for key in ["STAGE", "GOD", "AUTOFIRE", "SCENE", "SPEED"] {
+        let Ok(name) = std::ffi::CString::new(format!("debug.starhive.{}", key.to_lowercase())) else { continue };
+        // PROP_VALUE_MAX is 92
+        let mut buf = [0 as std::ffi::c_char; 92];
+        let n = unsafe { __system_property_get(name.as_ptr(), buf.as_mut_ptr()) };
+        if n > 0 {
+            let v = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned();
+            std::env::set_var(format!("STARHIVE_{key}"), v);
+        }
+    }
+}

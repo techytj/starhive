@@ -87,7 +87,7 @@ impl Game {
     /// Draw with light-adding blending.
     pub(super) fn additive(&self, f: impl FnOnce()) {
         gl_use_material(&self.art.additive);
-        f();
+        art::batch(f);
         gl_use_default_material();
     }
 
@@ -881,11 +881,11 @@ impl Game {
     fn draw_menu(&self, v: &View, x: f32, y: f32, up: f32) {
         let wide = v.rect.w > 900.0;
         let step = if wide { 50.0 } else { 58.0 };
-        for (i, name) in super::MENU.iter().enumerate() {
+        for (i, name) in super::MENU.iter().take(super::MENU_LEN).enumerate() {
             self.menu_item(name, x, y + i as f32 * step + (1.0 - up) * 40.0, i == self.title_sel, up);
         }
         let hint = if self.settings.coin_mode && self.credits == 0 { "INSERT COIN" } else { super::MENU_HINT[self.title_sel] };
-        font::center(hint, x, y + super::MENU.len() as f32 * step + 14.0, 1.6, with_a(DIM, up));
+        font::center(hint, x, y + super::MENU_LEN as f32 * step + 14.0, 1.6, with_a(DIM, up));
     }
 
     fn draw_scores(&self, y: f32, up: f32) {

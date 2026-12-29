@@ -175,6 +175,10 @@ impl Fx {
         self.flash = (self.flash - dt * 2.5).max(0.0);
     }
 
+    pub fn count(&self) -> usize {
+        self.parts.len()
+    }
+
     /// Smoke goes under everything bright, drawn with normal alpha blending.
     pub fn draw_shards(&self) {
         for p in self.parts.iter().filter(|p| p.kind == PKind::Shard) {
