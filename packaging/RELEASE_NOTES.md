@@ -1,4 +1,9 @@
-## What's new in 0.5.0
+## What's new in 0.5.1
+
+- **Updates on the title screen.** Check for a new version without going into Operator Setup.
+- **Limited continues.** You get 2 per game. Operator Setup can change that, from off up to 9.
+
+## New in 0.5.0
 
 - **Real 3D graphics.** Every ship, alien and boss is now a lit 3D model over a living grid that ripples with shots and explosions. Four sectors, each with its own sky and planet.
 - **Breach stages.** The grid tears open and the game turns into free-flying, aim-anywhere survival.
@@ -17,7 +22,7 @@
 | **Ubuntu / Debian / Mint / Pop!_OS** | `starhive_…_amd64.deb` | `sudo apt install ./starhive_*_amd64.deb` |
 | **Fedora** | `starhive-…x86_64.rpm` | `sudo dnf install ./starhive-*.rpm` |
 | **Arch / Manjaro / EndeavourOS** | `starhive-…-x86_64.pkg.tar.zst` | `sudo pacman -U starhive-*.pkg.tar.zst` |
-| **Android TV** (NVIDIA Shield) | `STARHIVE-…-android-tv.apk` | Sideload it (e.g. with *Downloader* or `adb install`). Later updates install from Operator Setup > Software Update. |
+| **Android TV** (NVIDIA Shield) | `STARHIVE-…-android-tv.apk` | Sideload it (e.g. with *Downloader* or `adb install`). Later updates install from Updates on the title screen. |
 | **Any Linux** | `STARHIVE-…-x86_64.AppImage` | `chmod +x STARHIVE-*.AppImage` then run it |
 
 A gamepad is recommended (Xbox, PlayStation and most others work). Keyboard: arrows or WASD to move, Space or Z to fire, X for NOVA. F11 toggles fullscreen.

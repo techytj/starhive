@@ -54,12 +54,12 @@ Controllers rumble on hits and explosions when the pad supports it.
 Hold **Back + Start** for 3 seconds, or press **F2** / **F9**. Opening it ends any game in progress. From there you can set:
 
 - lives, bonus-life thresholds, difficulty, enemy speed, enemy fire rate and power-up drops
-- Hyperwarp, continues, free play or coin mode, start stage and attract-mode sound
+- Hyperwarp, continues per game (2 by default, 0 to 9), free play or coin mode, start stage and attract-mode sound
 - volumes, CRT effect, fullscreen and the FPS counter (also Ctrl+Shift+F)
 
 It also has a sound test, an input test and bookkeeping counters, and it can reset high scores or restore defaults.
 
-**Software Update** checks GitHub for a newer version, but only when you open it. It downloads the file for how you installed the game, checks it against the release's `SHA256SUMS` list, installs it and restarts. Builds from source and Mac apps run from the disk image get a link to the download page instead. Nothing is sent except the request itself. Settings and scores are saved in `~/.local/share/starhive/`.
+**Updates**, on the title screen (or Software Update in the operator menu), checks GitHub for a newer version, but only when you open it. It downloads the file for how you installed the game, checks it against the release's `SHA256SUMS` list, installs it and restarts. Builds from source and Mac apps run from the disk image get a link to the download page instead. Nothing is sent except the request itself. Settings and scores are saved in `~/.local/share/starhive/`.
 
 ## Android TV
 

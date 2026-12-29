@@ -846,7 +846,7 @@ impl Game {
         let up = ease((t - 0.9) / 0.6);
         let ty = ly + lw * 0.115 + 24.0;
         font::center("DEFEND THE GRID. BREAK THE HIVE.", MID.x, ty, if wide { 2.3 } else { 1.9 }, Color::new(0.80, 0.90, 1.0, up));
-        let top = ty + if wide { 78.0 } else { r.h * 0.33 };
+        let top = ty + if wide { 78.0 } else { r.h * 0.275 };
         match self.title_page {
             0 => self.draw_menu(v, if wide { r.x + r.w * 0.5 } else { MID.x }, top, up),
             1 => self.draw_scores(top - if wide { 20.0 } else { 190.0 }, up),

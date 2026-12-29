@@ -12,7 +12,7 @@ pub struct Settings {
     pub enemy_fire: usize,  // LOW NORMAL HIGH
     pub drops: usize,       // LOW NORMAL HIGH
     pub warp: bool,
-    pub continues: bool,
+    pub continues: u32, // per game, 0..=MAX_CONTINUES; 0 = off
     pub coin_mode: bool, // false = FREE PLAY
     pub start_stage: u32,
     pub demo_sound: bool,
@@ -36,6 +36,7 @@ pub const BONUS: [(&str, u32, u32); 4] = [
     ("50K / EVERY 100K", 50000, 100000),
     ("NONE", 0, 0),
 ];
+pub const MAX_CONTINUES: u32 = 9;
 pub const DIFFICULTY: [&str; 4] = ["EASY", "NORMAL", "HARD", "HARDEST"];
 pub const LEVEL3: [&str; 3] = ["LOW", "NORMAL", "HIGH"];
 pub const SPEED3: [&str; 3] = ["SLOW", "NORMAL", "FAST"];
@@ -50,7 +51,7 @@ impl Default for Settings {
             enemy_fire: 1,
             drops: 1,
             warp: true,
-            continues: true,
+            continues: 2,
             coin_mode: false,
             start_stage: 1,
             demo_sound: true,
@@ -110,7 +111,9 @@ impl Settings {
                 "enemy_fire" => s.enemy_fire = n(3).unwrap_or(1),
                 "drops" => s.drops = n(3).unwrap_or(1),
                 "warp" => s.warp = b,
-                "continues" => s.continues = b,
+                // before 0.5.1 this was only on or off: off stays off, on gets the limit
+                "continues" if !b => s.continues = 0,
+                "continue_limit" => s.continues = v.parse().unwrap_or(2).min(MAX_CONTINUES),
                 "coin_mode" => s.coin_mode = b,
                 "start_stage" => s.start_stage = v.parse().unwrap_or(1).clamp(1, 30),
                 "demo_sound" => s.demo_sound = b,
@@ -144,9 +147,9 @@ impl Settings {
         }
         let b = |x: bool| if x { 1 } else { 0 };
         let body = format!(
-            "v=2\nlives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinues={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\nshow_fps={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
+            "v=2\nlives={}\nbonus={}\ndifficulty={}\nenemy_speed={}\nenemy_fire={}\ndrops={}\nwarp={}\ncontinue_limit={}\ncoin_mode={}\nstart_stage={}\ndemo_sound={}\nmusic_vol={}\nsfx_vol={}\ncrt={}\nfullscreen={}\norbit_direct={}\narcade_shots={}\nshow_fps={}\ngames={}\nplay_secs={:.0}\ncoins={}\ncontinues_used={}\n",
             self.lives, self.bonus, self.difficulty, self.enemy_speed, self.enemy_fire, self.drops,
-            b(self.warp), b(self.continues), b(self.coin_mode), self.start_stage, b(self.demo_sound),
+            b(self.warp), self.continues, b(self.coin_mode), self.start_stage, b(self.demo_sound),
             self.music_vol, self.sfx_vol, b(self.crt), b(self.fullscreen), b(self.orbit_direct), b(self.arcade_shots), b(self.show_fps),
             self.games, self.play_secs, self.coins, self.continues_used
         );

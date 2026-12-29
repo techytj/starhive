@@ -458,20 +458,21 @@ enum OpPage {
 }
 
 const INTRO_T: f32 = 9.4;
-const MENU: [&str; 5] = ["START GAME", "OVERDRIVE", "HIGH SCORES", "HOW TO PLAY", "QUIT"];
+const MENU: [&str; 6] = ["START GAME", "OVERDRIVE", "HIGH SCORES", "HOW TO PLAY", "UPDATES", "QUIT"];
 /// How many of them this machine offers: a TV app is left with Back or Home, not QUIT.
 const MENU_LEN: usize = if cfg!(target_os = "android") { MENU.len() - 1 } else { MENU.len() };
-const MENU_HINT: [&str; 5] = [
+const MENU_HINT: [&str; 6] = [
     "THE CAMPAIGN: ARCADE STAGES, BREACHES AND BOSSES",
     "ENDLESS TWIN-STICK BREACH. HOW LONG CAN YOU LAST?",
     "THE BEST PILOTS",
     "CONTROLS AND TACTICS",
+    "CHECK FOR A NEWER VERSION",
     "",
 ];
 
 const OP_ITEMS: [&str; 25] = [
     "LIVES", "BONUS LIFE", "DIFFICULTY", "ENEMY SPEED", "ENEMY FIRE RATE", "POWER-UP DROPS",
-    "HYPERWARP", "CONTINUE", "GAME MODE", "START STAGE", "ATTRACT SOUND", "MUSIC VOLUME",
+    "HYPERWARP", "CONTINUES", "GAME MODE", "START STAGE", "ATTRACT SOUND", "MUSIC VOLUME",
     "SFX VOLUME", "CRT EFFECT", "FULLSCREEN", "ORBIT CONTROL", "RULES", "SOUND TEST", "INPUT TEST", "BOOKKEEPING",
     "RESET HIGH SCORES", "FACTORY DEFAULTS", "FPS COUNTER", "SOFTWARE UPDATE", "SAVE AND EXIT",
 ];
@@ -585,6 +586,10 @@ pub struct Game {
     idle_t: f32,
     service_t: f32,
     continue_t: f32,
+    /// the update page was opened from the title, not from Operator Setup
+    from_title: bool,
+    /// continues still available in this game
+    continues_left: u32,
     pub input_view: (f32, f32, bool, String, Vec<String>, Option<String>),
     pub rumble: Vec<(f32, f32, u32)>,
     pub pad_name: Option<String>,
@@ -768,6 +773,8 @@ impl Game {
             idle_t: 0.0,
             service_t: 0.0,
             continue_t: 0.0,
+            from_title: false,
+            continues_left: 0,
             input_view: (0.0, 0.0, false, String::new(), vec![], None),
             rumble: vec![],
             pad_name: None,
@@ -874,6 +881,7 @@ impl Game {
         self.volleys = 0;
         self.score = 0;
         self.lives = self.settings.lives - 1;
+        self.continues_left = self.settings.continues;
         self.next_life = settings::BONUS[self.settings.bonus].1;
         self.stage = stage.max(1);
         self.settings.games += 1;
@@ -1228,6 +1236,7 @@ impl Game {
                         self.credits -= 1;
                     }
                     self.settings.continues_used += 1;
+                    self.continues_left = self.continues_left.saturating_sub(1);
                     self.lives = self.settings.lives - 1;
                     self.player.alive = true;
                     self.player.invuln = 3.0;
@@ -1383,11 +1392,22 @@ impl Game {
                     self.start_overdrive();
                 }
             }
-            4 => self.quit = true,
+            4 => self.open_updates(),
+            5 => self.quit = true,
             page => {
                 self.title_page = page - 1;
                 self.sfx.play(&self.sfx.blip, 0.5);
             }
+        }
+    }
+
+    /// The update page, straight from the title; backing out returns there.
+    fn open_updates(&mut self) {
+        self.enter_operator();
+        self.op_page = OpPage::Update;
+        self.from_title = true;
+        if !self.updater.busy() {
+            self.updater.check();
         }
     }
 
@@ -1578,9 +1598,9 @@ impl Game {
                 if self.lives < 0 {
                     if self.scene == Scene::Play {
                         if self.debug_log {
-                            println!("OUT OF SHIPS stage {} breach clock {:.0}s score {}", self.stage, self.over_t, self.score);
+                            println!("OUT OF SHIPS stage {} breach clock {:.0}s score {} continues left {}", self.stage, self.over_t, self.score, self.continues_left);
                         }
-                        self.scene = if self.settings.continues && !self.overdrive { Scene::Continue } else { Scene::GameOver };
+                        self.scene = if self.continues_left > 0 && !self.overdrive { Scene::Continue } else { Scene::GameOver };
                         self.scene_t = 0.0;
                         self.continue_t = 10.0;
                         self.settings.save();
@@ -3006,6 +3026,8 @@ impl Game {
             font::center(&format!("{n}"), 300.0, 360.0, 10.0, if blink { YELLOW } else { ORANGE });
             let msg = if self.settings.coin_mode && self.credits == 0 { "INSERT COIN" } else { "PRESS START" };
             font::center(msg, 300.0, 460.0, 2.6, WHITE);
+            let left = if self.continues_left == 1 { "LAST CONTINUE".to_string() } else { format!("{} CONTINUES LEFT", self.continues_left) };
+            font::center(&left, 300.0, 505.0, 1.8, CYAN);
         }
         if self.scene == Scene::Initials {
             draw_rectangle(-W * 4.0, -H * 4.0, W * 9.0, H * 9.0, Color::new(0.0, 0.0, 0.05, 0.6));
@@ -3123,6 +3145,7 @@ impl Game {
         self.drop_game();
         self.scene = Scene::Operator;
         self.op_page = OpPage::Main;
+        self.from_title = false;
         self.op_sel = 0;
         self.op_confirm = None;
         self.op_note.clear();
@@ -3134,6 +3157,11 @@ impl Game {
         if self.op_page == OpPage::Update {
             self.updater.cancel();
             self.updater.dismiss();
+        }
+        if self.from_title {
+            self.from_title = false;
+            self.quit_to_title();
+            return;
         }
         if self.op_page != OpPage::Main {
             self.op_page = OpPage::Main;
@@ -3156,7 +3184,7 @@ impl Game {
             4 => settings::LEVEL3[s.enemy_fire].to_string(),
             5 => settings::LEVEL3[s.drops].to_string(),
             6 => onoff(s.warp),
-            7 => onoff(s.continues),
+            7 => if s.continues == 0 { "OFF".into() } else { format!("{} PER GAME", s.continues) },
             8 => if s.coin_mode { "1 COIN 1 PLAY".into() } else { "FREE PLAY".into() },
             9 => format!("{:02}", s.start_stage),
             10 => onoff(s.demo_sound),
@@ -3188,7 +3216,7 @@ impl Game {
             4 => s.enemy_fire = cyc(s.enemy_fire, 3),
             5 => s.drops = cyc(s.drops, 3),
             6 => s.warp = !s.warp,
-            7 => s.continues = !s.continues,
+            7 => s.continues = (s.continues as i32 + dir).clamp(0, settings::MAX_CONTINUES as i32) as u32,
             8 => {
                 s.coin_mode = !s.coin_mode;
                 self.credits = 0;
@@ -3316,8 +3344,12 @@ impl Game {
             draw_line(0.0, y, W, y, 1.0, Color::new(0.1, 0.2, 0.5, 0.12));
         }
         let dim = Color::new(0.55, 0.6, 0.8, 1.0);
-        font::center("OPERATOR SETUP", 300.0, 26.0, 4.0, YELLOW);
-        font::center("STARHIVE  SERVICE MODE", 300.0, 62.0, 1.6, dim);
+        if self.from_title {
+            font::center("STARHIVE", 300.0, 34.0, 4.0, YELLOW);
+        } else {
+            font::center("OPERATOR SETUP", 300.0, 26.0, 4.0, YELLOW);
+            font::center("STARHIVE  SERVICE MODE", 300.0, 62.0, 1.6, dim);
+        }
         draw_rectangle(30.0, 82.0, W - 60.0, 2.0, Color::new(0.3, 0.5, 1.0, 0.6));
 
         match self.op_page {
