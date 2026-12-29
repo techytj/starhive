@@ -5,6 +5,7 @@
 //! per pixel (key light, magenta fill, rim, specular, fake environment
 //! reflection), so sprites get real bevels, panel lines, glass and glowing parts.
 
+use crate::hero::{Hero, HeroData};
 use crate::r3d::{rock, solid, Env, Model, ModelData, Renderer};
 use macroquad::prelude::*;
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
@@ -1177,6 +1178,7 @@ pub struct Models {
     pub ice: Vec<Model>,
     pub rock: Vec<Model>,
     pub logo: Vec<Model>,
+    pub hero: Hero,
 }
 
 pub struct Art {
@@ -1200,6 +1202,7 @@ pub struct Art {
 enum Baked {
     Img(Image),
     Mesh(ModelData),
+    Hero(HeroData),
 }
 
 type Job = Box<dyn FnOnce() -> Baked + Send>;
@@ -1246,6 +1249,7 @@ fn jobs() -> Vec<Job> {
     for c in TITLE.chars() {
         mesh!(256, 320, 32.0, 40.0, 1.5, 48, move |p| letter(c, p));
     }
+    j.push(Box::new(|| Baked::Hero(crate::hero::build())));
     for k in 0..SECTORS.len() {
         j.push(Box::new(move || Baked::Img(nebula(k))));
     }
@@ -1311,6 +1315,10 @@ impl Forge {
             ice: (0..2).map(|_| mesh()).collect(),
             rock: (0..3).map(|_| mesh()).collect(),
             logo: TITLE.chars().map(|_| mesh()).collect(),
+            hero: match it.next() {
+                Some(Baked::Hero(d)) => Hero::upload(&d),
+                _ => unreachable!("forge order"),
+            },
         };
         let mut img = || match it.next() {
             Some(Baked::Img(i)) => i,

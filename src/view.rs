@@ -14,6 +14,8 @@ pub struct View {
     pub pass: miniquad::RenderPass,
     pub cam: Mat4,
     pub rect: Rect,
+    /// size of a rendered pixel in game units
+    pub px: f32,
 }
 
 impl View {
@@ -238,6 +240,55 @@ impl Game {
         let mut n = inst(&self.art.m.player, place(pos, z, face, pitch, roll, size / 128.0));
         n.glow = 1.15 + 0.15 * (self.t * 40.0).sin();
         n
+    }
+
+    /// The detailed ship of the title and intro, with its exhaust.
+    fn hero(&self, v: &View, env: &r3d::Env, mat: Mat4, glint: Vec3) {
+        let burn = 1.0 + 0.07 * (self.t * 43.0).sin() + 0.05 * (self.t * 71.0).sin();
+        let blink = (1.0 - (self.t * 0.8).fract() * 7.0).max(0.0);
+        // the plume is behind the hull unless the engines point at the viewer
+        let back = mat.transform_vector3(vec3(0.0, 1.0, 0.0));
+        let front = back.z > 0.0;
+        if !front {
+            self.additive(|| self.plume(mat, burn));
+        }
+        self.art.m.hero.draw(v.pass, v.cam, MID, env, mat, glint, v.px, burn, blink);
+        self.additive(|| {
+            if front {
+                self.plume(mat, burn);
+            }
+            // lights bleed a little into the lens
+            let scale = back.length();
+            for k in [-1.0, 1.0] {
+                let p = mat.transform_point3(crate::hero::ENGINE * vec3(k, 1.0, 1.0));
+                let q = r3d::project(p.truncate(), p.z, MID);
+                spr(&self.art.glow, q, 34.0 * scale, 0.0, Color::new(0.20, 0.50, 1.0, 0.30 * burn));
+            }
+        });
+    }
+
+    fn plume(&self, mat: Mat4, burn: f32) {
+        let a = &self.art;
+        for k in [-1.0, 1.0] {
+            let noz = crate::hero::ENGINE * vec3(k, 1.0, 1.0);
+            let at = |d: f32| {
+                let p = mat.transform_point3(noz + vec3(0.0, d, 0.0));
+                (r3d::project(p.truncate(), p.z, MID), r3d::CAM_D / (r3d::CAM_D - p.z) * mat.x_axis.length())
+            };
+            // a soft sheath, a bright core, and shock diamonds inside it
+            for i in 0..26 {
+                let f = i as f32 / 25.0;
+                let (p, s) = at(-1.0 + f * 46.0 * burn);
+                let g = 1.0 - f;
+                spr(&a.glow, p, (19.0 - 8.0 * f) * s, 0.0, Color::new(0.10, 0.34, 1.0, 0.24 * g * g));
+                spr(&a.glow, p, (9.5 - 6.5 * f) * s, 0.0, Color::new(0.45, 0.78, 1.0, 0.42 * g * g));
+            }
+            for i in 0..5 {
+                let f = i as f32;
+                let (p, s) = at(3.0 + f * 5.6 * burn);
+                spr(&a.glow, p, (6.4 - f * 0.9) * s, 0.0, Color::new(0.95, 0.97, 1.0, 0.75 - f * 0.13));
+            }
+        }
     }
 
     fn engine(&self, pos: Vec2, fwd: Vec2, s: f32) {
@@ -832,14 +883,20 @@ impl Game {
             spr_wh(&a.glow, vec2(MID.x, ly), vec2(lw * 1.4, lw * 0.42), 0.0, Color::new(air.x * 0.6, air.y * 0.5, air.z, 0.30));
         });
         // the hero ship banks slowly beside the menu
-        let hero = if wide { vec2(r.x + r.w * 0.76, r.y + r.h * 0.66) } else { vec2(MID.x, r.y + r.h * 0.42) };
-        let hs = if wide { 300.0 } else { 190.0 };
+        // (menu bars are 330 wide: it gets the room to the right of them)
+        let room = r.w * 0.5 - 165.0;
+        let hero = if wide { vec2(r.x + r.w - room * 0.53, r.y + r.h * 0.655) } else { vec2(MID.x, r.y + r.h * 0.42) };
+        let hs = if wide { (room * 0.80).min(430.0) } else { 215.0 };
         let bob = vec2(0.0, (self.t * 1.1).sin() * 9.0);
         let glint = vec3(MID.x + (self.t * 0.8).sin() * lw * 0.7, ly - 40.0, 190.0);
         let lights = [(glint, vec3(1.2, 1.4, 1.8) * 1.1, 300.0), (hero.extend(120.0) + vec3(-120.0, 60.0, 0.0), vec3(1.2, 0.4, 0.9) * 1.4, 320.0)];
-        let mut list = self.logo(vec2(MID.x, ly), lw, t);
+        let list = self.logo(vec2(MID.x, ly), lw, t);
         if self.title_page == 0 {
-            list.push(self.ship(hero + bob, 60.0, 0.55, -0.75 + (self.t * 0.6).sin() * 0.16, (self.t * 0.5).sin() * 0.75, hs));
+            // slow, unhurried banking that shows off the top and both flanks
+            let pitch = -0.70 + (self.t * 0.43).sin() * 0.17;
+            let roll = (self.t * 0.5).sin() * 0.62 - 0.04;
+            let face = 0.55 + (self.t * 0.31).sin() * 0.10;
+            self.hero(v, env, place(hero + bob, 60.0, face, pitch, roll, hs / 128.0), glint);
         }
         a.r3d.draw(v.pass, v.cam, MID, env, &lights, &list);
 
@@ -940,7 +997,10 @@ impl Game {
         // the colony world falls away as the camera pulls back
         let k = ease(t / 9.0);
         self.planet(3, vec2(MID.x + r.w * 0.16, MID.y + r.h * (0.62 - 0.22 * k)), r.h * (0.62 - 0.34 * k), t * 0.012, 0.95, 1.0);
-        let mut list = vec![];
+        let (mut list, mut near) = (vec![], vec![]);
+        // act three's ship: where it is by now
+        let q = (t - 6.3) / 2.9;
+        let ship_z = 640.0 - ease(q) * 700.0 - (q - 0.6).max(0.0).powi(2) * 5200.0;
         // act two: the swarm pours over the camera
         if t > 3.0 {
             for i in 0..46 {
@@ -955,24 +1015,16 @@ impl Game {
                 let m = [&a.m.drone, &a.m.stinger, &a.m.warden][i % 3];
                 let mut n = inst(m, place(p, z, PI + (f * 0.7).sin() * 0.3, 0.9, (t * 2.0 + f).sin() * 0.5, 0.95));
                 n.flap = (t * 13.0 + f).sin() * 0.45;
-                list.push(n);
-            }
-        }
-        // act three: one ship goes after them
-        let mut wake = None;
-        if t > 6.3 {
-            let q = (t - 6.3) / 2.9;
-            let z = 640.0 - ease(q) * 700.0 - (q - 0.6).max(0.0).powi(2) * 5200.0;
-            let p = vec2(MID.x + (1.0 - ease(q)) * 150.0, MID.y + 190.0 - q * 170.0);
-            if z > -2600.0 {
-                list.push(self.ship(p, z, 0.0, -0.95, (1.0 - ease(q)) * 5.0, 120.0));
-                wake = Some((r3d::project(p, z, MID), r3d::CAM_D / (r3d::CAM_D - z)));
+                if t > 6.3 && z > ship_z { &mut near } else { &mut list }.push(n);
             }
         }
         let lights = [(vec3(MID.x, MID.y + 120.0, 420.0), vec3(1.2, 0.5, 1.0) * 2.0, 520.0)];
         a.r3d.draw(v.pass, v.cam, MID, env, &lights, &list);
-        if let Some((p, s)) = wake {
-            self.additive(|| self.engine(p - vec2(0.0, 6.0) * s, vec2(0.0, -1.0), s * 1.8));
+        // act three: one ship goes after them
+        if t > 6.3 && ship_z > -2600.0 {
+            let p = vec2(MID.x + (1.0 - ease(q)) * 150.0, MID.y + 190.0 - q * 170.0);
+            self.hero(v, env, place(p, ship_z, 0.0, 0.95, (1.0 - ease(q)) * 5.0, 120.0 / 128.0), vec3(MID.x, MID.y - 200.0, 300.0));
+            a.r3d.draw(v.pass, v.cam, MID, env, &lights, &near);
         }
         // cinema bars, captions, fades
         let bar = r.h * 0.10;

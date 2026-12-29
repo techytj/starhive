@@ -1,4 +1,8 @@
-## What's new in 0.5.1
+## What's new in 0.5.2
+
+- **A new hero ship.** The ship on the title screen and in the intro is a proper detailed 3D model, with a glass canopy, real engine nozzles, reflections and shadows.
+
+## New in 0.5.1
 
 - **Updates on the title screen.** Check for a new version without going into Operator Setup.
 - **Limited continues.** You get 2 per game. Operator Setup can change that, from off up to 9.

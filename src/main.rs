@@ -12,6 +12,7 @@ mod font;
 mod fx;
 mod game;
 mod grid;
+mod hero;
 mod input;
 mod path;
 mod perf;
@@ -362,7 +363,7 @@ async fn run() {
         cam.render_target = Some(rt.clone());
         set_camera(&cam);
         clear_background(BLACK);
-        let view = game::View { pass: rt.render_pass.raw_miniquad_id(), cam: r3d::camera(cam.matrix(), vec2(W / 2.0, H / 2.0)), rect };
+        let view = game::View { pass: rt.render_pass.raw_miniquad_id(), cam: r3d::camera(cam.matrix(), vec2(W / 2.0, H / 2.0)), rect, px: vw / pw as f32 };
         game.fit(&view);
         game.draw(&view);
 
